@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, Clock, GraduationCap, Play, Search, ShoppingBag } from 'lucide-react';
+import { ArrowRight, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock } from 'lucide-react';
 import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
@@ -20,6 +20,7 @@ interface StorefrontViewProps {
   orders: Order[];
   user: User | null;
   isAdmin?: boolean;
+  hasCourseAccess?: boolean;
   cartCount: number;
   onNavigate: (view: AppView) => void;
   onOpenCart: () => void;
@@ -40,6 +41,7 @@ export function StorefrontView({
   orders,
   user,
   isAdmin = false,
+  hasCourseAccess = false,
   cartCount,
   onNavigate,
   onOpenCart,
@@ -145,9 +147,19 @@ export function StorefrontView({
             fallbackTitle={course.title}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
-          <span className="absolute inset-0 bg-[#0A1628]/25 group-hover:bg-[#0A1628]/35 transition-colors flex items-center justify-center">
-            <span className="w-12 h-12 rounded-full bg-[#B91C1C]/95 text-white flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105">
-              <Play className="w-5 h-5 ml-0.5" />
+          <span className="absolute inset-0 bg-[#0A1628]/25 group-hover:bg-[#0A1628]/40 transition-colors flex items-center justify-center">
+            <span
+              className={`w-12 h-12 rounded-full flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105 ${
+                hasCourseAccess
+                  ? 'bg-[#B91C1C]/95 text-white'
+                  : 'bg-[#0F2242]/95 text-[#FACC15] border border-[#FACC15]/60'
+              }`}
+            >
+              {hasCourseAccess ? (
+                <Play className="w-5 h-5 ml-0.5" />
+              ) : (
+                <Lock className="w-5 h-5" />
+              )}
             </span>
           </span>
         </button>
@@ -188,10 +200,23 @@ export function StorefrontView({
             <button
               type="button"
               onClick={() => onSelectCourse(course)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                hasCourseAccess
+                  ? 'bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white'
+                  : 'bg-[#EEF2F7] text-[#0F2242] border border-[#CBD5E1] hover:border-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
+              }`}
             >
-              <Play className="w-3.5 h-3.5" />
-              Tonton
+              {hasCourseAccess ? (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  Tonton
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  Terkunci
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -571,18 +596,73 @@ export function StorefrontView({
         {currentView === 'courses' && (
           <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#D9E1EC] pb-6">
-              <div className="space-y-2 max-w-xl">
+              <div className="space-y-2 max-w-2xl">
                 <p className="text-xs font-semibold text-[#B91C1C]">Kelas &amp; eCourse Video</p>
                 <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A]">
                   Belajar Praktis Kapan Saja
                 </h1>
                 <p className="text-sm text-[#334155] leading-relaxed">
-                  Kumpulan kelas video terarah untuk membantu Anda menguasai pemasaran digital, produktivitas AI, website UMKM, dan strategi bisnis secara langsung dari layar Anda.
+                  Kumpulan kelas video terarah untuk membantu Anda menguasai pemasaran digital, produktivitas AI, website UMKM, dan strategi bisnis secara langsung dari layar Anda.{' '}
+                  <strong className="text-[#0F2242]">
+                    Semua Kelas &amp; eCourse dapat dibuka dengan membeli salah satu Produk yang tersedia di katalog Radena Digital.
+                  </strong>
                 </p>
               </div>
               <p className="text-xs font-mono text-[#64748B] whitespace-nowrap self-start md:self-auto">
                 <strong className="text-[#0F2242]">{publishedCourses.length}</strong> kelas tersedia
               </p>
+            </div>
+
+            {/* Access Status Notice Banner */}
+            <div
+              className={`border px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                hasCourseAccess
+                  ? 'bg-[#EFF6FF] border-[#93C5FD]'
+                  : 'bg-[#FFFBEB] border-[#EAB308]/70'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {hasCourseAccess ? (
+                  <Unlock className="w-5 h-5 text-[#1D4ED8] shrink-0 mt-0.5" />
+                ) : (
+                  <Lock className="w-5 h-5 text-[#A16207] shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-[#0F2242]">
+                    {hasCourseAccess
+                      ? 'Akses Semua Kelas & eCourse Aktif'
+                      : 'Syarat Membuka Kelas & eCourse'}
+                  </p>
+                  <p className="text-xs text-[#334155] leading-relaxed">
+                    {hasCourseAccess
+                      ? 'Akun Anda memiliki akses penuh untuk menonton seluruh kelas beserta daftar materinya.'
+                      : 'Pengguna/pelanggan dapat membuka semua Kelas & eCourse cukup dengan membeli salah satu Produk yang tersedia (setelah pesanan berstatus Dibayar atau Selesai).'}
+                  </p>
+                </div>
+              </div>
+              {!hasCourseAccess && (
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('products')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    Lihat Produk
+                  </button>
+                  {!user && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSignIn();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#0F2242] bg-white text-[#0F2242] hover:bg-[#EEF2F7] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Login
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

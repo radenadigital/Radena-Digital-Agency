@@ -7,7 +7,9 @@ import {
   ExternalLink,
   GraduationCap,
   ListVideo,
+  Lock,
   Play,
+  ShoppingBag,
   X,
 } from 'lucide-react';
 import type { Course, CourseLesson } from '../../types/cms';
@@ -23,29 +25,41 @@ import { SafeImage } from '../common/SafeImage';
 interface CoursePlayerModalProps {
   course: Course | null;
   relatedCourses?: Course[];
+  hasCourseAccess: boolean;
+  isSignedIn: boolean;
   onClose: () => void;
   onSelectCourse: (course: Course) => void;
+  onGoToProducts: () => void;
+  onSignIn: () => Promise<void>;
 }
 
 export function CoursePlayerModal({
   course,
   relatedCourses = [],
+  hasCourseAccess,
+  isSignedIn,
   onClose,
   onSelectCourse,
+  onGoToProducts,
+  onSignIn,
 }: CoursePlayerModalProps) {
   const [lessons, setLessons] = useState<CourseLesson[]>([]);
   const [loadingLessons, setLoadingLessons] = useState(false);
+  const [accessSyncPending, setAccessSyncPending] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
 
   useEffect(() => {
-    if (!course) {
+    if (!course || !hasCourseAccess) {
       setLessons([]);
       setActiveLessonIndex(0);
+      setAccessSyncPending(false);
+      setLoadingLessons(false);
       return;
     }
 
     let cancelled = false;
     setLoadingLessons(true);
+    setAccessSyncPending(false);
     setActiveLessonIndex(0);
 
     const load = async () => {
@@ -64,7 +78,12 @@ export function CoursePlayerModal({
           setLessons(list);
         }
       } catch (err) {
-        console.warn('Course lessons read skipped:', err);
+        const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+        if (code === 'permission-denied') {
+          if (!cancelled) setAccessSyncPending(true);
+        } else {
+          console.warn('Course lessons read skipped:', err);
+        }
         if (!cancelled) setLessons([]);
       } finally {
         if (!cancelled) setLoadingLessons(false);
@@ -75,7 +94,7 @@ export function CoursePlayerModal({
     return () => {
       cancelled = true;
     };
-  }, [course?.id]);
+  }, [course?.id, hasCourseAccess]);
 
   useEffect(() => {
     if (!course) return;
@@ -88,14 +107,16 @@ export function CoursePlayerModal({
 
   if (!course) return null;
 
-  const hasPlaylist = lessons.length > 0;
+  const hasPlaylist = hasCourseAccess && lessons.length > 0;
   const activeLesson = hasPlaylist
     ? lessons[Math.min(activeLessonIndex, lessons.length - 1)]
     : null;
   const activeVideoUrl = activeLesson ? activeLesson.youtubeUrl : course.youtubeUrl;
-  const embedUrl = buildYouTubeEmbedUrl(activeVideoUrl);
+  const embedUrl = hasCourseAccess ? buildYouTubeEmbedUrl(activeVideoUrl) : '';
   const safeYoutubeLink =
-    activeVideoUrl && isSafeExternalHttpsUrl(activeVideoUrl) ? activeVideoUrl : '';
+    hasCourseAccess && activeVideoUrl && isSafeExternalHttpsUrl(activeVideoUrl)
+      ? activeVideoUrl
+      : '';
 
   return (
     <div
@@ -120,10 +141,21 @@ export function CoursePlayerModal({
               <span className="font-semibold">{course.category}</span>
               <span aria-hidden="true" className="text-[#93C5FD]">·</span>
               <span className="text-[#E2E8F0]">{course.level}</span>
-              {hasPlaylist && (
+              {(hasPlaylist || (course.lessonCount ?? 0) > 0) && (
                 <>
                   <span aria-hidden="true" className="text-[#93C5FD]">·</span>
-                  <span className="font-mono text-[#E2E8F0]">{lessons.length} materi</span>
+                  <span className="font-mono text-[#E2E8F0]">
+                    {hasPlaylist ? lessons.length : course.lessonCount} materi
+                  </span>
+                </>
+              )}
+              {!hasCourseAccess && (
+                <>
+                  <span aria-hidden="true" className="text-[#93C5FD]">·</span>
+                  <span className="inline-flex items-center gap-1 text-[#FDE047] font-semibold">
+                    <Lock className="w-3 h-3" />
+                    Khusus Pembeli Produk
+                  </span>
                 </>
               )}
             </div>
@@ -146,7 +178,45 @@ export function CoursePlayerModal({
           {/* Left / Main Video & Info */}
           <div className={hasPlaylist ? 'lg:col-span-8 flex flex-col' : ''}>
             <div className="bg-[#0A1628]">
-              {embedUrl ? (
+              {!hasCourseAccess ? (
+                <div className="aspect-video flex flex-col items-center justify-center gap-4 px-6 py-10 text-center bg-gradient-to-b from-[#0F2242] to-[#0A1628] text-white">
+                  <div className="w-14 h-14 bg-[#163366] border border-[#FACC15]/50 flex items-center justify-center">
+                    <Lock className="w-7 h-7 text-[#FACC15]" />
+                  </div>
+                  <div className="space-y-2 max-w-md">
+                    <h3 className="font-serif text-xl sm:text-2xl font-semibold text-white">
+                      Akses Kelas Khusus Pembeli Produk
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
+                      Anda dapat membuka seluruh Kelas &amp; eCourse beserta semua daftar materinya cukup dengan membeli salah satu Produk digital yang tersedia (status pesanan Dibayar atau Selesai).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onGoToProducts();
+                      }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#FACC15] text-[#0A1628] hover:bg-[#EAB308] transition-colors cursor-pointer"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      Lihat Produk Tersedia
+                    </button>
+                    {!isSignedIn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onSignIn();
+                        }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold border border-[#93C5FD]/60 text-white hover:bg-[#163366] transition-colors cursor-pointer"
+                      >
+                        Login Akun
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : embedUrl ? (
                 <div className="relative w-full aspect-video">
                   <iframe
                     key={activeVideoUrl}
@@ -161,10 +231,12 @@ export function CoursePlayerModal({
               ) : (
                 <div className="aspect-video flex flex-col items-center justify-center gap-3 p-6 text-center text-[#CBD5E1]">
                   <Play className="w-10 h-10 text-[#FACC15]" />
-                  <p className="text-sm">
+                  <p className="text-sm max-w-md leading-relaxed">
                     {loadingLessons
                       ? 'Memuat daftar materi...'
-                      : 'Video YouTube belum tersedia untuk diputar langsung di halaman ini.'}
+                      : accessSyncPending
+                        ? 'Akses daftar materi Anda sedang menunggu sinkronisasi Admin. Silakan hubungi Admin melalui tombol Tanya Admin jika materi belum terbuka.'
+                        : 'Video YouTube belum tersedia untuk diputar langsung di halaman ini.'}
                   </p>
                   {safeYoutubeLink && (
                     <a

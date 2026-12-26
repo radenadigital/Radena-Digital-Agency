@@ -47,6 +47,12 @@ service cloud.firestore {
       );
     }
 
+    function hasCourseAccess() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/courseAccess/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/courseAccess/$(request.auth.uid)).data.active == true;
+    }
+
     function isSafeUrl(url) {
       return url is string && url.size() <= 500 && (
         url.size() == 0 ||
@@ -342,6 +348,14 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCourseAccess(data) {
+      return data.keys().hasAll(['active', 'grantedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['active', 'grantedAt', 'updatedAt']) &&
+        data.active is bool &&
+        data.grantedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection rules ----
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isEditorOrAdmin());
@@ -565,13 +579,18 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isEditorOrAdmin();
 
       match /lessons/{lessonId} {
+        // Full course lesson videos restricted to Admin/Editor or buyers with active /courseAccess/{uid}
         allow get: if isValidId(courseId) && isValidId(lessonId) && (
-          get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published' ||
-          isEditorOrAdmin()
+          isEditorOrAdmin() || (
+            hasCourseAccess() &&
+            get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published'
+          )
         );
         allow list: if isValidId(courseId) && (
-          get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published' ||
-          isEditorOrAdmin()
+          isEditorOrAdmin() || (
+            hasCourseAccess() &&
+            get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published'
+          )
         );
         allow create: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) &&
           isValidCourseLesson(incoming()) &&
@@ -589,6 +608,24 @@ service cloud.firestore {
           ]);
         allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) && isEditorOrAdmin();
       }
+    }
+
+    match /courseAccess/{userId} {
+      // Unlocked for buyers who have at least one paid/completed product order
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(userId) &&
+        isAdmin() &&
+        isValidCourseAccess(incoming()) &&
+        incoming().grantedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerified() && isValidId(userId) &&
+        isAdmin() &&
+        isValidCourseAccess(incoming()) &&
+        incoming().grantedAt == existing().grantedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isAdmin();
     }
   }
 }

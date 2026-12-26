@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ListVideo, Pencil, PlayCircle, Plus, Search, Trash2, X } from 'lucide-react';
+import { ListVideo, Pencil, PlayCircle, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import type { Course, CourseLevel, PublishStatus } from '../../types/cms';
 import {
   ASSET_IMAGES,
@@ -32,10 +32,12 @@ export interface CourseFormInput {
 interface CourseCmsPanelProps {
   courses: Course[];
   canEdit: boolean;
+  isAdmin?: boolean;
   onSave: (data: CourseFormInput, existingId?: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onToggleStatus: (course: Course) => Promise<void>;
   onLessonCountChanged: (courseId: string, nextCount: number) => Promise<void>;
+  onSyncCourseAccess?: () => Promise<void>;
   onNotify: (text: string, tone?: 'success' | 'error') => void;
 }
 
@@ -59,10 +61,12 @@ const EMPTY_FORM: CourseFormInput = {
 export function CourseCmsPanel({
   courses,
   canEdit,
+  isAdmin = false,
   onSave,
   onDelete,
   onToggleStatus,
   onLessonCountChanged,
+  onSyncCourseAccess,
   onNotify,
 }: CourseCmsPanelProps) {
   const [search, setSearch] = useState('');
@@ -72,6 +76,7 @@ export function CourseCmsPanel({
   const [managingCourse, setManagingCourse] = useState<Course | null>(null);
   const [form, setForm] = useState<CourseFormInput>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [syncingAccess, setSyncingAccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -200,19 +205,39 @@ export function CourseCmsPanel({
             CMS Kelas &amp; eCourse
           </h2>
           <p className="text-sm text-[#64748B] mt-1">
-            Tambah, edit, atau hapus kelas video berbasis link YouTube yang tampil di halaman Kelas.
+            Tambah, edit, atau hapus kelas video YouTube beserta daftar materinya. Seluruh kelas otomatis terbuka bagi pembeli yang memiliki minimal satu produk berstatus Dibayar atau Selesai.
           </p>
         </div>
-        {canEdit && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            Tambah Kelas
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+          {isAdmin && onSyncCourseAccess && (
+            <button
+              type="button"
+              disabled={syncingAccess}
+              onClick={async () => {
+                setSyncingAccess(true);
+                try {
+                  await onSyncCourseAccess();
+                } finally {
+                  setSyncingAccess(false);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#EFF6FF] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingAccess ? 'animate-spin' : ''}`} />
+              {syncingAccess ? 'Menyinkronkan...' : 'Sinkronkan Akses Pembeli'}
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Tambah Kelas
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}

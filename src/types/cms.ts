@@ -234,6 +234,7 @@ export type AdminTab =
   | 'coupons'
   | 'orders'
   | 'access'
+  | 'course-access'
   | 'aset-plus'
   | 'bonuses'
   | 'inquiries'

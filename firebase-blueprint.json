@@ -223,6 +223,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "order", "youtubeUrl", "createdAt", "updatedAt"]
+    },
+    "CourseAccess": {
+      "title": "CourseAccess",
+      "description": "Penanda akses seluruh Kelas/eCourse bagi pembeli yang memiliki minimal satu pesanan berstatus Dibayar atau Selesai.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["active", "grantedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -244,7 +255,11 @@
     },
     "/courses/{courseId}/lessons/{lessonId}": {
       "schema": { "$ref": "#/entities/CourseLesson" },
-      "description": "Daftar materi/pelajaran video YouTube di dalam satu kelas eCourse."
+      "description": "Daftar materi/pelajaran video YouTube di dalam satu kelas eCourse (khusus pembeli produk atau Admin/Editor)."
+    },
+    "/courseAccess/{userId}": {
+      "schema": { "$ref": "#/entities/CourseAccess" },
+      "description": "Penanda hak akses seluruh Kelas/eCourse untuk pembeli yang sudah membeli minimal satu produk."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

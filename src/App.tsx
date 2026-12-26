@@ -103,6 +103,7 @@ export function RadenaApp() {
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole>('member');
   const [isAdminSentinel, setIsAdminSentinel] = useState(false);
+  const [courseAccessGranted, setCourseAccessGranted] = useState(false);
 
   const [publicProducts, setPublicProducts] = useState<Product[]>([]);
   const [publicCourses, setPublicCourses] = useState<Course[]>([]);
@@ -141,6 +142,8 @@ export function RadenaApp() {
   );
   const isAdmin = isBootstrappedAdmin || isAdminSentinel || userRole === 'admin';
   const canEditCms = isAdmin || userRole === 'editor';
+  const hasPaidOrder = orders.some((o) => o.status === 'paid' || o.status === 'completed');
+  const hasCourseAccess = canEditCms || courseAccessGranted || hasPaidOrder;
 
   // Load public content (products, articles, site settings)
   const fetchPublicData = useCallback(async () => {
@@ -309,6 +312,12 @@ export function RadenaApp() {
         } catch (err) {
           console.warn('User bonuses load skipped:', err);
         }
+        try {
+          const accessDoc = await getDoc(doc(db, 'courseAccess', activeUser.uid));
+          setCourseAccessGranted(accessDoc.exists() && accessDoc.data()?.active === true);
+        } catch {
+          setCourseAccessGranted(false);
+        }
       }
     },
     []
@@ -323,6 +332,7 @@ export function RadenaApp() {
       if (!nextUser) {
         setUserRole('member');
         setIsAdminSentinel(false);
+        setCourseAccessGranted(false);
         setAdminProducts([]);
         setProductAccessMap({});
         setAdminArticles([]);
@@ -1365,7 +1375,89 @@ export function RadenaApp() {
     }
   };
 
-  // Order management CRUD (auto-sync protected deliveryUrl when paid/completed)
+  // Sync /courseAccess/{buyerUid} based on whether buyer has >= 1 paid/completed order
+  const syncBuyerCourseAccess = useCallback(
+    async (buyerUid: string, shouldGrant: boolean) => {
+      if (!buyerUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(buyerUid)) return;
+      const ref = doc(db, 'courseAccess', buyerUid);
+      try {
+        if (shouldGrant) {
+          const snap = await getDoc(ref);
+          if (snap.exists()) {
+            if (snap.data()?.active !== true) {
+              await updateDoc(ref, { active: true, updatedAt: serverTimestamp() });
+            }
+          } else {
+            await setDoc(ref, {
+              active: true,
+              grantedAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          const snap = await getDoc(ref);
+          if (snap.exists()) {
+            await deleteDoc(ref);
+          }
+        }
+      } catch (err) {
+        console.warn('Course access sync skipped:', err);
+      }
+    },
+    []
+  );
+
+  const handleSyncAllCourseAccess = async () => {
+    if (!user || !isAdmin) return;
+    try {
+      const qualifiedUids = new Set<string>();
+      for (const o of orders) {
+        if ((o.status === 'paid' || o.status === 'completed') && o.buyerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(o.buyerUid)) {
+          qualifiedUids.add(o.buyerUid);
+        }
+      }
+      const existingSnap = await getDocs(query(collection(db, 'courseAccess'), limit(500)));
+      const existingIds = new Set<string>(existingSnap.docs.map((d) => d.id));
+
+      let grantedCount = 0;
+      for (const uid of qualifiedUids) {
+        const docSnap = existingSnap.docs.find((d) => d.id === uid);
+        if (!docSnap) {
+          await setDoc(doc(db, 'courseAccess', uid), {
+            active: true,
+            grantedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          grantedCount += 1;
+        } else if (docSnap.data()?.active !== true) {
+          await updateDoc(doc(db, 'courseAccess', uid), {
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+          grantedCount += 1;
+        }
+      }
+
+      let revokedCount = 0;
+      for (const uid of existingIds) {
+        if (!qualifiedUids.has(uid)) {
+          await deleteDoc(doc(db, 'courseAccess', uid));
+          revokedCount += 1;
+        }
+      }
+
+      notify(
+        `Akses kelas tersinkronisasi: ${qualifiedUids.size} pembeli aktif` +
+          (grantedCount > 0 ? ` (+${grantedCount} baru)` : '') +
+          (revokedCount > 0 ? ` (-${revokedCount} dicabut)` : '') +
+          '.'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'courseAccess');
+    }
+  };
+
+  // Order management CRUD (auto-sync protected deliveryUrl & courseAccess when paid/completed)
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
     if (!user || !isAdmin) return;
     const targetOrder = orders.find((o) => o.id === orderId);
@@ -1392,11 +1484,24 @@ export function RadenaApp() {
       }
 
       await updateDoc(doc(db, 'orders', orderId), updatePayload);
+      if (targetOrder?.buyerUid) {
+        const buyerStillHasPaid =
+          shouldUnlock ||
+          orders.some(
+            (o) =>
+              o.id !== orderId &&
+              o.buyerUid === targetOrder.buyerUid &&
+              (o.status === 'paid' || o.status === 'completed')
+          );
+        await syncBuyerCourseAccess(targetOrder.buyerUid, buyerStillHasPaid);
+      }
       await fetchAdminData(user, isAdmin, canEditCms);
       notify(
         shouldUnlock && access?.accessUrl
-          ? 'Status diperbarui & tautan akses produk dibuka untuk pembeli.'
-          : 'Status pesanan diperbarui.'
+          ? 'Status diperbarui, tautan akses & Kelas terbuka untuk pembeli.'
+          : shouldUnlock
+            ? 'Status diperbarui & akses seluruh Kelas terbuka untuk pembeli.'
+            : 'Status pesanan diperbarui.'
       );
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
@@ -1430,8 +1535,18 @@ export function RadenaApp() {
 
   const handleDeleteOrder = async (orderId: string) => {
     if (!user || !isAdmin) return;
+    const targetOrder = orders.find((o) => o.id === orderId);
     try {
       await deleteDoc(doc(db, 'orders', orderId));
+      if (targetOrder?.buyerUid) {
+        const buyerStillHasPaid = orders.some(
+          (o) =>
+            o.id !== orderId &&
+            o.buyerUid === targetOrder.buyerUid &&
+            (o.status === 'paid' || o.status === 'completed')
+        );
+        await syncBuyerCourseAccess(targetOrder.buyerUid, buyerStillHasPaid);
+      }
       await fetchAdminData(user, isAdmin, canEditCms);
       notify('Pesanan dihapus.');
     } catch (err) {
@@ -1477,6 +1592,9 @@ export function RadenaApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (shouldUnlock) {
+        await syncBuyerCourseAccess(user.uid, true);
+      }
       await fetchAdminData(user, isAdmin, canEditCms);
       notify('Transaksi penjualan berhasil dicatat.');
     } catch (err) {
@@ -1625,6 +1743,8 @@ export function RadenaApp() {
           catalogProducts={displayProducts}
           productAccessMap={productAccessMap}
           courses={adminCourses}
+          catalogCourses={publicCourses}
+          hasCourseAccess={hasCourseAccess}
           articles={adminArticles}
           coupons={coupons}
           bonuses={bonuses}
@@ -1642,6 +1762,7 @@ export function RadenaApp() {
           onDeleteCourse={handleDeleteCourse}
           onToggleCourseStatus={handleToggleCourseStatus}
           onLessonCountChanged={handleLessonCountChanged}
+          onSyncCourseAccess={handleSyncAllCourseAccess}
           onNotify={notify}
           onSaveArticle={handleSaveArticle}
           onDeleteArticle={handleDeleteArticle}
@@ -1678,6 +1799,7 @@ export function RadenaApp() {
             setCurrentView('tools');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
+          onSelectCourse={(c) => setSelectedCourse(c)}
         />
       ) : (
         <>
@@ -1698,6 +1820,7 @@ export function RadenaApp() {
             orders={orders}
             user={user}
             isAdmin={isAdmin}
+            hasCourseAccess={hasCourseAccess}
             cartCount={cartCount}
             isPreviewData={isPreviewData}
             onNavigate={(view) => {
@@ -1746,8 +1869,15 @@ export function RadenaApp() {
       <CoursePlayerModal
         course={selectedCourse}
         relatedCourses={publicCourses.filter((c) => c.id !== selectedCourse?.id)}
+        hasCourseAccess={hasCourseAccess}
+        isSignedIn={Boolean(user)}
         onClose={() => setSelectedCourse(null)}
         onSelectCourse={(c) => setSelectedCourse(c)}
+        onGoToProducts={() => {
+          setCurrentView('products');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSignIn={handleSignIn}
       />
 
       <ArticleReaderModal

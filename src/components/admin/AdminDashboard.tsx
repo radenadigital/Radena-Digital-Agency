@@ -6,6 +6,7 @@ import {
   FileText,
   FolderArchive,
   Gift,
+  GraduationCap,
   Inbox,
   KeyRound,
   LogOut,
@@ -43,6 +44,7 @@ import { ArticleCmsPanel, type ArticleFormInput } from './ArticleCmsPanel';
 import { CouponsPanel, type CouponFormInput } from './CouponsPanel';
 import { InquiriesPanel } from './InquiriesPanel';
 import { ProductAccessPanel } from './ProductAccessPanel';
+import { CourseAccessPanel } from './CourseAccessPanel';
 import { AsetDigitalPlusPanel } from './AsetDigitalPlusPanel';
 import { ExtraBonusPanel, type ExtraBonusFormInput } from './ExtraBonusPanel';
 import { UsersPanel, type CustomerFormInput, type CustomerSummaryRow } from './UsersPanel';
@@ -63,6 +65,8 @@ interface AdminDashboardProps {
   catalogProducts: Product[];
   productAccessMap: Record<string, ProductAccess>;
   courses: Course[];
+  catalogCourses: Course[];
+  hasCourseAccess: boolean;
   articles: Article[];
   coupons: Coupon[];
   bonuses: ExtraBonus[];
@@ -80,6 +84,7 @@ interface AdminDashboardProps {
   onDeleteCourse: (id: string) => Promise<void>;
   onToggleCourseStatus: (c: Course) => Promise<void>;
   onLessonCountChanged: (courseId: string, nextCount: number) => Promise<void>;
+  onSyncCourseAccess: () => Promise<void>;
   onNotify: (text: string, tone?: 'success' | 'error') => void;
   onSaveArticle: (data: ArticleFormInput, existingId?: string) => Promise<void>;
   onDeleteArticle: (id: string) => Promise<void>;
@@ -121,6 +126,7 @@ interface AdminDashboardProps {
   onSaveSettings: (data: SiteSettings) => Promise<void>;
   onOpenCatalog: () => void;
   onOpenTools: () => void;
+  onSelectCourse: (course: Course) => void;
 }
 
 const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart3 }> = [
@@ -131,6 +137,7 @@ const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart
   { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
   { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
   { tab: 'access', label: 'Akses Produk', icon: KeyRound },
+  { tab: 'course-access', label: 'Akses Kelas', icon: GraduationCap },
   { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
   { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
   { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
@@ -148,6 +155,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (
       !props.canEditCms &&
       activeTab !== 'access' &&
+      activeTab !== 'course-access' &&
       activeTab !== 'aset-plus' &&
       activeTab !== 'bonuses' &&
       activeTab !== 'orders'
@@ -214,10 +222,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const hasPaidOrder = props.orders.some((o) => o.status === 'paid' || o.status === 'completed');
 
   const visibleSidebarItems = props.canEditCms
-    ? SIDEBAR_ITEMS
+    ? SIDEBAR_ITEMS.filter((item) => item.tab !== 'course-access')
     : SIDEBAR_ITEMS.filter(
         (item) =>
           item.tab === 'access' ||
+          item.tab === 'course-access' ||
           item.tab === 'aset-plus' ||
           item.tab === 'bonuses' ||
           item.tab === 'orders'
@@ -265,6 +274,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     (o.status === 'paid' || o.status === 'completed') &&
                     Boolean(o.deliveryUrl && o.deliveryUrl.startsWith('https://'))
                 ).length
+              : tab === 'course-access' && !props.canEditCms
+              ? props.hasCourseAccess
+                ? props.catalogCourses.filter((c) => c.status === 'published').length
+                : 0
               : tab === 'bonuses' && !props.canEditCms
               ? props.bonuses.filter(
                   (b) => b.status === 'active' && (b.audience === 'all' || hasPaidOrder)
@@ -361,11 +374,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
           {!props.canEditCms &&
             activeTab !== 'access' &&
+            activeTab !== 'course-access' &&
             activeTab !== 'aset-plus' &&
             activeTab !== 'bonuses' &&
             activeTab !== 'orders' && (
               <div className="mb-6 bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12]">
-                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat produk digital Anda.
+                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Akses Kelas</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat aset digital Anda.
               </div>
             )}
 
@@ -402,10 +416,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <CourseCmsPanel
               courses={props.courses}
               canEdit={props.canEditCms}
+              isAdmin={props.isAdmin}
               onSave={props.onSaveCourse}
               onDelete={props.onDeleteCourse}
               onToggleStatus={props.onToggleCourseStatus}
               onLessonCountChanged={props.onLessonCountChanged}
+              onSyncCourseAccess={props.onSyncCourseAccess}
               onNotify={props.onNotify}
             />
           )}
@@ -457,6 +473,15 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onUpdateOrderDelivery={props.onUpdateOrderDelivery}
               onOpenCatalog={props.onOpenCatalog}
               onOpenTools={props.onOpenTools}
+            />
+          )}
+
+          {activeTab === 'course-access' && (
+            <CourseAccessPanel
+              courses={props.catalogCourses}
+              hasCourseAccess={props.hasCourseAccess}
+              onSelectCourse={props.onSelectCourse}
+              onOpenCatalog={props.onOpenCatalog}
             />
           )}
 
