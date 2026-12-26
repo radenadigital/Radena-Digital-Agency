@@ -548,6 +548,42 @@ app.post('/api/admin/priority2-catalog', async (req: Request, res: Response) => 
   }
 });
 
+// Authenticated endpoint to retrieve curated Aset Digital Plus library (outside public/)
+app.post('/api/member/aset-digital-plus', async (req: Request, res: Response) => {
+  const authHeader = String(req.headers.authorization || '');
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ error: 'Silakan masuk dengan akun Google untuk membuka Aset Digital Plus.' });
+    return;
+  }
+
+  let decoded: { email?: string; email_verified?: boolean; sub?: string };
+  try {
+    decoded = await verifyFirebaseIdToken(token);
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : 'Sesi autentikasi tidak valid.' });
+    return;
+  }
+
+  if (!decoded.sub) {
+    res.status(401).json({ error: 'Identitas akun tidak ditemukan.' });
+    return;
+  }
+
+  try {
+    const dataPath = path.resolve(__dirname, 'data', 'aset-digital-plus.json');
+    if (!fs.existsSync(dataPath)) {
+      res.status(404).json({ error: 'Katalog Aset Digital Plus belum tersedia di server.' });
+      return;
+    }
+    const raw = fs.readFileSync(dataPath, 'utf8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(JSON.parse(raw));
+  } catch {
+    res.status(500).json({ error: 'Gagal memuat data Aset Digital Plus.' });
+  }
+});
+
 async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

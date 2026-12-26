@@ -37,6 +37,7 @@ interface ExtraBonusPanelProps {
   onDeleteBonus: (id: string) => Promise<void>;
   onSeedSampleBonuses: () => Promise<void>;
   onImportEbookBonuses: () => Promise<void>;
+  onImportWebAppBonuses: () => Promise<void>;
   onOpenCatalog: () => void;
   onOpenTools: () => void;
 }
@@ -45,6 +46,7 @@ const BONUS_CATEGORY_OPTIONS = [
   'Template',
   'Checklist',
   'E-Book Mini',
+  'Web App',
   'Prompt Pack',
   'Akses Grup',
   'Voucher',
@@ -69,6 +71,7 @@ export function ExtraBonusPanel({
   onDeleteBonus,
   onSeedSampleBonuses,
   onImportEbookBonuses,
+  onImportWebAppBonuses,
   onOpenCatalog,
   onOpenTools,
 }: ExtraBonusPanelProps) {
@@ -80,6 +83,7 @@ export function ExtraBonusPanel({
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importingWebApps, setImportingWebApps] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -193,7 +197,7 @@ export function ExtraBonusPanel({
               Kelola Extra Bonus
             </h2>
             <p className="text-sm text-[#64748B] mt-1">
-              Atur template, checklist, mini e-book, atau akses grup yang tampil di menu Extra Bonus Dashboard pelanggan.
+              Atur template, checklist, mini e-book, web app, atau akses grup yang tampil di menu Extra Bonus Dashboard pelanggan.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -223,6 +227,22 @@ export function ExtraBonusPanel({
             >
               <Download className="w-3.5 h-3.5" />
               {importing ? 'Mengimpor...' : 'Impor 11 eBook Bonus'}
+            </button>
+            <button
+              type="button"
+              disabled={importingWebApps}
+              onClick={async () => {
+                setImportingWebApps(true);
+                try {
+                  await onImportWebAppBonuses();
+                } finally {
+                  setImportingWebApps(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {importingWebApps ? 'Mengimpor...' : 'Impor 10 Web App Bonus'}
             </button>
             <button
               type="button"

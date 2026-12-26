@@ -543,12 +543,114 @@
       "accessNote": "Unduh atau baca file e-book melalui tautan Google Drive. Bonus khusus pembeli terverifikasi.",
       "audience": "buyers",
       "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-01",
+      "title": "Newsroom AI Pro",
+      "category": "Web App",
+      "description": "Bantu menyusun draf berita, rilis pers, maupun artikel blog lebih cepat dan terstruktur langsung dari browser.",
+      "accessUrl": "https://berita-pro.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-02",
+      "title": "Rumus Finansial Freedom",
+      "category": "Web App",
+      "description": "Bagi penghasilan bulanan secara proporsional ke pos investasi, hiburan, cicilan, dan biaya hidup harian.",
+      "accessUrl": "https://rumusfinansial.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-03",
+      "title": "Buku Kas Sekolah",
+      "category": "Web App",
+      "description": "Aplikasi web pencatatan arus kas masuk, pengeluaran operasional, dan rekap keuangan sekolah secara rapi.",
+      "accessUrl": "https://kas-sekolah.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-04",
+      "title": "Tabunganku Pro",
+      "category": "Web App",
+      "description": "Catat setoran rutin, pantau target dana, dan kelola progres tabungan harian Anda dengan visual yang praktis.",
+      "accessUrl": "https://tabunganku-pro.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-05",
+      "title": "Silsilah Keluargaku",
+      "category": "Web App",
+      "description": "Susun, simpan, dan telusuri pohon silsilah keluarga besar secara visual dan terstruktur agar mudah dibagikan.",
+      "accessUrl": "https://silsilah-keluargaku.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-06",
+      "title": "Katalog Afiliasi Pro",
+      "category": "Web App",
+      "description": "Kelola dan tampilkan koleksi produk afiliasi pilihan dalam satu halaman katalog rapi siap dibagikan ke bio sosial media.",
+      "accessUrl": "https://katalog-affiliasi.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-07",
+      "title": "ArsipPro",
+      "category": "Web App",
+      "description": "Bantu pengarsipan surat masuk, surat keluar, dan penataan dokumen kantor digital agar mudah ditemukan kembali.",
+      "accessUrl": "https://arsip-pro.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-08",
+      "title": "HomeDesign Pro",
+      "category": "Web App",
+      "description": "Alat bantu eksplorasi konsep tata ruang, inspirasi fasad, dan perencanaan awal desain rumah impian.",
+      "accessUrl": "https://desain-rumah-pro.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-09",
+      "title": "Logo Generator Interaktif",
+      "category": "Web App",
+      "description": "Buat konsep dan eksplorasi desain logo untuk UMKM maupun brand baru secara cepat tanpa aplikasi berat.",
+      "accessUrl": "https://umkm-logo-generator.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
+    },
+    {
+      "id": "imp-bonus-webapp-10",
+      "title": "Jurnal Harianku",
+      "category": "Web App",
+      "description": "Ruang menulis jurnal harian, daftar syukur, dan evaluasi kebiasaan secara ringkas untuk menjaga fokus pribadi.",
+      "accessUrl": "https://jurnal-harianku.netlify.app/",
+      "accessNote": "Aplikasi web siap pakai di browser. Simpan tautan ini — bonus khusus pembeli terverifikasi.",
+      "audience": "buyers",
+      "status": "active"
     }
   ],
   "summary": {
     "toolsCount": 14,
     "ebooksCount": 13,
     "productsTotal": 27,
-    "bonusesTotal": 11
+    "ebookBonusesTotal": 11,
+    "webAppBonusesTotal": 10,
+    "bonusesTotal": 21
   }
 }

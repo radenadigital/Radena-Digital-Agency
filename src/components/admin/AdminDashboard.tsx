@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BarChart3,
   FileText,
+  FolderArchive,
   Gift,
   Inbox,
   KeyRound,
@@ -39,6 +40,7 @@ import { ArticleCmsPanel, type ArticleFormInput } from './ArticleCmsPanel';
 import { CouponsPanel, type CouponFormInput } from './CouponsPanel';
 import { InquiriesPanel } from './InquiriesPanel';
 import { ProductAccessPanel } from './ProductAccessPanel';
+import { AsetDigitalPlusPanel } from './AsetDigitalPlusPanel';
 import { ExtraBonusPanel, type ExtraBonusFormInput } from './ExtraBonusPanel';
 import { UsersPanel, type CustomerFormInput, type CustomerSummaryRow } from './UsersPanel';
 import { OrdersPanel, SiteSettingsPanel } from './OrdersAndSettingsPanel';
@@ -82,6 +84,7 @@ interface AdminDashboardProps {
   onSeedSampleBonuses: () => Promise<void>;
   onImportFlagshipCatalog: () => Promise<void>;
   onImportEbookBonuses: () => Promise<void>;
+  onImportWebAppBonuses: () => Promise<void>;
   onUpdateUserRole: (userId: string, role: UserRole) => Promise<void>;
   onToggleUserStatus: (user: UserProfile) => Promise<void>;
   onAddUser: (displayName: string, email: string, role: UserRole) => Promise<void>;
@@ -118,6 +121,7 @@ const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart
   { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
   { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
   { tab: 'access', label: 'Akses Produk', icon: KeyRound },
+  { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
   { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
   { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
   { tab: 'users', label: 'Manajemen Pengguna', icon: Users },
@@ -128,12 +132,13 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Keep customers/members focused on their personal product access, bonuses & orders tabs
+  // Keep customers/members focused on their personal product access, aset plus, bonuses & orders tabs
   useEffect(() => {
     if (!props.authReady || !props.user) return;
     if (
       !props.canEditCms &&
       activeTab !== 'access' &&
+      activeTab !== 'aset-plus' &&
       activeTab !== 'bonuses' &&
       activeTab !== 'orders'
     ) {
@@ -201,7 +206,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const visibleSidebarItems = props.canEditCms
     ? SIDEBAR_ITEMS
     : SIDEBAR_ITEMS.filter(
-        (item) => item.tab === 'access' || item.tab === 'bonuses' || item.tab === 'orders'
+        (item) =>
+          item.tab === 'access' ||
+          item.tab === 'aset-plus' ||
+          item.tab === 'bonuses' ||
+          item.tab === 'orders'
       ).map((item) => (item.tab === 'orders' ? { ...item, label: 'Riwayat Pesanan' } : item));
 
   const currentTabMeta =
@@ -342,10 +351,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
           {!props.canEditCms &&
             activeTab !== 'access' &&
+            activeTab !== 'aset-plus' &&
             activeTab !== 'bonuses' &&
             activeTab !== 'orders' && (
               <div className="mb-6 bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12]">
-                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Extra Bonus</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat produk digital Anda.
+                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat produk digital Anda.
               </div>
             )}
 
@@ -428,6 +438,15 @@ export function AdminDashboard(props: AdminDashboardProps) {
             />
           )}
 
+          {activeTab === 'aset-plus' && (
+            <AsetDigitalPlusPanel
+              user={props.user}
+              isAdmin={props.isAdmin}
+              hasPaidOrder={hasPaidOrder}
+              onOpenCatalog={props.onOpenCatalog}
+            />
+          )}
+
           {activeTab === 'bonuses' && (
             <ExtraBonusPanel
               bonuses={props.bonuses}
@@ -438,6 +457,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onDeleteBonus={props.onDeleteBonus}
               onSeedSampleBonuses={props.onSeedSampleBonuses}
               onImportEbookBonuses={props.onImportEbookBonuses}
+              onImportWebAppBonuses={props.onImportWebAppBonuses}
               onOpenCatalog={props.onOpenCatalog}
               onOpenTools={props.onOpenTools}
             />

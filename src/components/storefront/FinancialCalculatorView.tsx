@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Calculator, Flame, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import { ArrowRight, Calculator, Compass, Flame, ShieldCheck, Sparkles, Store } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -16,6 +16,7 @@ import type { AppView, Order, Product } from '../../types/cms';
 import { formatCompactIDR, formatIDR } from '../../lib/formatters';
 import { PromptLibrarySection } from './PromptLibrarySection';
 import { BankHookSection } from './BankHookSection';
+import { AiDirectorySection } from './AiDirectorySection';
 
 interface FinancialCalculatorViewProps {
   products: Product[];
@@ -27,7 +28,7 @@ interface FinancialCalculatorViewProps {
   onNavigate: (view: AppView) => void;
 }
 
-type CalcTab = 'budget' | 'emergency' | 'hpp' | 'prompts' | 'hooks';
+type CalcTab = 'budget' | 'emergency' | 'hpp' | 'prompts' | 'hooks' | 'directory';
 
 const HPP_PRESETS = [
   { id: 'fnb', label: 'Makanan / Minuman', material: 750000, packaging: 150000, ops: 100000, qty: 100, margin: 40, discount: 0 },
@@ -93,6 +94,7 @@ export function FinancialCalculatorView({
     const path = window.location.pathname.replace(/\/+$/, '');
     if (path === '/pustaka-prompt') return 'prompts';
     if (path === '/bank-hook') return 'hooks';
+    if (path === '/direktori-ai' || path === '/tools-ai') return 'directory';
     return 'budget';
   });
 
@@ -229,10 +231,10 @@ export function FinancialCalculatorView({
       <div className="space-y-3 max-w-2xl border-b border-[#D9E1EC] pb-6">
         <p className="text-xs font-semibold text-[#1D4ED8]">Tools Gratis Interaktif</p>
         <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A] leading-tight">
-          Kalkulator Keuangan &amp; Harga Jual UMKM
+          Kalkulator, Prompt &amp; Direktori AI
         </h1>
         <p className="text-sm text-[#334155] leading-relaxed">
-          Simulasikan pembagian gaji bulanan, target dana darurat, serta hitung HPP, harga jual ideal, dan margin keuntungan usaha langsung dari browser.
+          Simulasikan keuangan &amp; HPP UMKM, jelajahi pustaka prompt, bank hook, serta direktori 4.800+ tools AI &amp; produktivitas dalam satu tempat.
         </p>
       </div>
 
@@ -288,6 +290,16 @@ export function FinancialCalculatorView({
           <Flame className="w-3.5 h-3.5" />
           Bank Hook (68)
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('directory')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'directory' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+          }`}
+        >
+          <Compass className="w-3.5 h-3.5" />
+          Direktori AI &amp; Tools
+        </button>
       </div>
 
       {activeTab === 'prompts' ? (
@@ -301,6 +313,8 @@ export function FinancialCalculatorView({
         />
       ) : activeTab === 'hooks' ? (
         <BankHookSection />
+      ) : activeTab === 'directory' ? (
+        <AiDirectorySection />
       ) : activeTab === 'budget' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Input Panel */}
@@ -791,7 +805,7 @@ export function FinancialCalculatorView({
       )}
 
       {/* Contextual CTA to Finansia E-Book */}
-      {activeTab !== 'prompts' && activeTab !== 'hooks' && (
+      {activeTab !== 'prompts' && activeTab !== 'hooks' && activeTab !== 'directory' && (
         <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 overflow-hidden">
           <div className="triad-rule w-full" aria-hidden="true" />
           <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">

@@ -85,7 +85,14 @@ export function RadenaApp() {
     if (path === '/disclaimer') return 'disclaimer';
     if (path === '/faq' || path === '/bantuan') return 'faq';
     if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
-    if (path === '/bank-hook' || path === '/pustaka-prompt') return 'tools';
+    if (
+      path === '/bank-hook' ||
+      path === '/pustaka-prompt' ||
+      path === '/direktori-ai' ||
+      path === '/tools-ai'
+    ) {
+      return 'tools';
+    }
     return 'home';
   });
   const [authReady, setAuthReady] = useState(false);
@@ -1053,7 +1060,9 @@ export function RadenaApp() {
     try {
       const data = await fetchPriority2Payload();
       const existingIds = new Set(bonuses.map((b) => b.id));
-      const toImport = data.bonuses.filter((b) => !existingIds.has(b.id));
+      const toImport = data.bonuses.filter(
+        (b) => b.id.startsWith('imp-bonus-ebook-') && !existingIds.has(b.id)
+      );
       if (toImport.length === 0) {
         notify('Seluruh 11 eBook Bonus sudah pernah diimpor.');
         return;
@@ -1079,6 +1088,42 @@ export function RadenaApp() {
       notify(`${toImport.length} eBook Bonus khusus pembeli berhasil diimpor.`);
     } catch (err) {
       notify(extractErrorMessage(err, 'Gagal mengimpor 11 eBook Bonus.'), 'error');
+    }
+  };
+
+  const handleImportWebAppBonuses = async () => {
+    if (!user || !isAdmin) return;
+    try {
+      const data = await fetchPriority2Payload();
+      const existingIds = new Set(bonuses.map((b) => b.id));
+      const toImport = data.bonuses.filter(
+        (b) => b.id.startsWith('imp-bonus-webapp-') && !existingIds.has(b.id)
+      );
+      if (toImport.length === 0) {
+        notify('Seluruh 10 Web App Bonus sudah pernah diimpor.');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      for (const b of toImport) {
+        batch.set(doc(db, 'bonuses', b.id), {
+          title: b.title,
+          category: b.category,
+          description: b.description,
+          accessUrl: b.accessUrl,
+          accessNote: b.accessNote,
+          audience: 'buyers',
+          status: 'active',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`${toImport.length} Web App Bonus khusus pembeli berhasil diimpor.`);
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengimpor 10 Web App Bonus.'), 'error');
     }
   };
 
@@ -1483,6 +1528,7 @@ export function RadenaApp() {
           onSeedSampleBonuses={handleSeedSampleBonuses}
           onImportFlagshipCatalog={handleImportFlagshipCatalog}
           onImportEbookBonuses={handleImportEbookBonuses}
+          onImportWebAppBonuses={handleImportWebAppBonuses}
           onUpdateUserRole={handleUpdateUserRole}
           onToggleUserStatus={handleToggleUserStatus}
           onAddUser={handleAddUser}
