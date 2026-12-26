@@ -73,7 +73,7 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
             onClick={() => handleNav('admin')}
             className="hidden sm:inline-flex items-center justify-center px-5 py-2 text-xs font-bold tracking-wide bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
           >
-            {isSignedIn ? 'Dashboard' : 'Masuk Admin'}
+            {isSignedIn ? 'Dashboard' : 'Login'}
           </button>
 
           <button
@@ -120,7 +120,7 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
               onClick={() => handleNav('admin')}
               className="w-full py-3 text-sm font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors cursor-pointer"
             >
-              {isSignedIn ? 'Dashboard Admin' : 'Masuk Admin'}
+              {isSignedIn ? 'Dashboard Admin' : 'Login'}
             </button>
           </div>
         </div>
