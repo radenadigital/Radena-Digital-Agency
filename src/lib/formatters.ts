@@ -64,6 +64,49 @@ export function isSafeExternalHttpsUrl(url?: string): boolean {
   return trimmed.startsWith('https://') && trimmed.length <= 500;
 }
 
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+export function extractYouTubeVideoId(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !trimmed.startsWith('https://')) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return YOUTUBE_ID_RE.test(seg) ? seg : null;
+    }
+    if (host === 'youtube.com') {
+      const v = parsed.searchParams.get('v') || '';
+      if (YOUTUBE_ID_RE.test(v)) return v;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') &&
+        YOUTUBE_ID_RE.test(parts[1])
+      ) {
+        return parts[1];
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildYouTubeEmbedUrl(rawUrl?: string): string | null {
+  const id = extractYouTubeVideoId(rawUrl);
+  if (!id) return null;
+  return `https://www.youtube-nocookie.com/embed/${id}?rel=0`;
+}
+
+export function getYouTubeThumbnailUrl(rawUrl?: string): string | null {
+  const id = extractYouTubeVideoId(rawUrl);
+  if (!id) return null;
+  return `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
+}
+
 export function normalizeWhatsAppNumber(raw?: string): string {
   if (!raw) return '';
   let digits = raw.replace(/\D+/g, '');

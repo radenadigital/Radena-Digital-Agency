@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, Search, ShoppingBag } from 'lucide-react';
-import type { AppView, Article, Order, Product, SiteSettings } from '../../types/cms';
+import { ArrowRight, Clock, GraduationCap, Play, Search, ShoppingBag } from 'lucide-react';
+import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
-import { formatDateID, formatIDR } from '../../lib/formatters';
+import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
 import { FinancialCalculatorView } from './FinancialCalculatorView';
 import { MyOrdersView } from './MyOrdersView';
@@ -15,6 +15,7 @@ interface StorefrontViewProps {
   currentView: AppView;
   settings: SiteSettings;
   products: Product[];
+  courses: Course[];
   articles: Article[];
   orders: Order[];
   user: User | null;
@@ -23,6 +24,7 @@ interface StorefrontViewProps {
   onNavigate: (view: AppView) => void;
   onOpenCart: () => void;
   onSelectProduct: (product: Product) => void;
+  onSelectCourse: (course: Course) => void;
   onAddToCart: (product: Product, qty: number) => void;
   onSelectArticle: (article: Article) => void;
   onSignIn: () => Promise<void>;
@@ -33,6 +35,7 @@ export function StorefrontView({
   currentView,
   settings,
   products,
+  courses,
   articles,
   orders,
   user,
@@ -41,6 +44,7 @@ export function StorefrontView({
   onNavigate,
   onOpenCart,
   onSelectProduct,
+  onSelectCourse,
   onAddToCart,
   onSelectArticle,
   onSignIn,
@@ -48,12 +52,19 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const [productSearch, setProductSearch] = useState('');
   const [productCategory, setProductCategory] = useState('Semua');
+  const [courseSearch, setCourseSearch] = useState('');
+  const [courseCategory, setCourseCategory] = useState('Semua');
   const [articleSearch, setArticleSearch] = useState('');
   const [articleCategory, setArticleCategory] = useState('Semua');
 
   const publishedProducts = useMemo(
     () => products.filter((p) => p.status === 'published'),
     [products]
+  );
+
+  const publishedCourses = useMemo(
+    () => courses.filter((c) => c.status === 'published'),
+    [courses]
   );
 
   const publishedArticles = useMemo(
@@ -65,6 +76,11 @@ export function StorefrontView({
     const cats = new Set(publishedProducts.map((p) => p.category));
     return ['Semua', ...Array.from(cats)];
   }, [publishedProducts]);
+
+  const courseCategories = useMemo(() => {
+    const cats = new Set(publishedCourses.map((c) => c.category));
+    return ['Semua', ...Array.from(cats)];
+  }, [publishedCourses]);
 
   const articleCategories = useMemo(() => {
     const cats = new Set(publishedArticles.map((a) => a.category));
@@ -84,6 +100,20 @@ export function StorefrontView({
     });
   }, [publishedProducts, productCategory, productSearch]);
 
+  const filteredCourses = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
+    return publishedCourses.filter((c) => {
+      const matchCat = courseCategory === 'Semua' || c.category === courseCategory;
+      const matchQ =
+        !q ||
+        c.title.toLowerCase().includes(q) ||
+        c.shortDesc.toLowerCase().includes(q) ||
+        c.category.toLowerCase().includes(q) ||
+        c.instructor.toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+  }, [publishedCourses, courseCategory, courseSearch]);
+
   const filteredArticles = useMemo(() => {
     const q = articleSearch.trim().toLowerCase();
     return publishedArticles.filter((a) => {
@@ -96,6 +126,78 @@ export function StorefrontView({
       return matchCat && matchQ;
     });
   }, [publishedArticles, articleCategory, articleSearch]);
+
+  const renderCourseCard = (course: Course) => {
+    const thumb = course.imageUrl || getYouTubeThumbnailUrl(course.youtubeUrl) || '';
+    return (
+      <article
+        key={course.id}
+        className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/60"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectCourse(course)}
+          className="block w-full aspect-video overflow-hidden bg-[#0F2242] cursor-pointer text-left relative"
+        >
+          <SafeImage
+            src={thumb}
+            alt={course.title}
+            fallbackTitle={course.title}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+          <span className="absolute inset-0 bg-[#0A1628]/25 group-hover:bg-[#0A1628]/35 transition-colors flex items-center justify-center">
+            <span className="w-12 h-12 rounded-full bg-[#B91C1C]/95 text-white flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105">
+              <Play className="w-5 h-5 ml-0.5" />
+            </span>
+          </span>
+        </button>
+
+        <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
+              <span className="text-[#1D4ED8] font-semibold truncate">{course.category}</span>
+              <span className="shrink-0">{course.level}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectCourse(course)}
+              className="text-left block w-full cursor-pointer"
+            >
+              <h3 className="font-serif text-[19px] font-semibold text-[#0F172A] leading-snug group-hover:text-[#B91C1C] transition-colors">
+                {course.title}
+              </h3>
+            </button>
+            <p className="text-sm text-[#334155] line-clamp-2 leading-relaxed">{course.shortDesc}</p>
+          </div>
+
+          <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5 text-xs text-[#64748B]">
+              <p className="inline-flex items-center gap-1.5 text-[#0F172A] font-medium truncate max-w-full">
+                <GraduationCap className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="truncate">{course.instructor}</span>
+              </p>
+              <p className="inline-flex items-center gap-1 text-[11px]">
+                <Clock className="w-3 h-3 text-[#A16207] shrink-0" />
+                <span>
+                  {course.lessonCount && course.lessonCount > 0
+                    ? `${course.lessonCount} materi${course.duration ? ` · ${course.duration}` : ''}`
+                    : course.duration || 'Video kelas'}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectCourse(course)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Tonton
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   const renderProductCard = (product: Product) => (
     <article
@@ -408,8 +510,8 @@ export function StorefrontView({
                 <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A]">
                   E-Book, E-Course, Tools &amp; Jasa UMKM
                 </h1>
-                <p className="text-sm text-[#334155]">
-                  Seluruh katalog aset digital dan layanan ini terhubung langsung dengan modul CMS di Dashboard Admin Radena Digital.
+                <p className="text-sm text-[#334155] leading-relaxed">
+                  Dapatkan panduan praktis, tools siap pakai, dan layanan digital untuk mempercepat kerja serta pertumbuhan bisnis Anda—lengkap dengan akses terpusat di Dashboard, pembaruan materi, dan bonus tambahan untuk pembeli terverifikasi.
                 </p>
               </div>
               <button
@@ -460,6 +562,73 @@ export function StorefrontView({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
                 {filteredProducts.map(renderProductCard)}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* COURSES / eCOURSE VIEW */}
+        {currentView === 'courses' && (
+          <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#D9E1EC] pb-6">
+              <div className="space-y-2 max-w-xl">
+                <p className="text-xs font-semibold text-[#B91C1C]">Kelas &amp; eCourse Video</p>
+                <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A]">
+                  Belajar Praktis Kapan Saja
+                </h1>
+                <p className="text-sm text-[#334155] leading-relaxed">
+                  Kumpulan kelas video terarah untuk membantu Anda menguasai pemasaran digital, produktivitas AI, website UMKM, dan strategi bisnis secara langsung dari layar Anda.
+                </p>
+              </div>
+              <p className="text-xs font-mono text-[#64748B] whitespace-nowrap self-start md:self-auto">
+                <strong className="text-[#0F2242]">{publishedCourses.length}</strong> kelas tersedia
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+                {courseCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCourseCategory(cat)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      courseCategory === cat
+                        ? 'bg-[#0F2242] text-[#FACC15]'
+                        : 'text-[#334155] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={courseSearch}
+                  onChange={(e) => setCourseSearch(e.target.value)}
+                  placeholder="Cari judul kelas atau pemateri..."
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {filteredCourses.length === 0 ? (
+              <div className="py-16 text-center bg-white border border-[#D9E1EC] space-y-2 px-6">
+                <p className="font-serif text-xl text-[#0F2242]">
+                  {publishedCourses.length === 0 ? 'Belum ada kelas yang diterbitkan' : 'Kelas tidak ditemukan'}
+                </p>
+                <p className="text-sm text-[#64748B]">
+                  {publishedCourses.length === 0
+                    ? 'Admin dapat menambahkan kelas atau eCourse video YouTube melalui menu CMS Kelas di Dashboard.'
+                    : 'Coba gunakan kata kunci pencarian atau kategori kelas lainnya.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                {filteredCourses.map(renderCourseCard)}
               </div>
             )}
           </section>
@@ -636,6 +805,9 @@ export function StorefrontView({
             </button>
             <button type="button" onClick={() => onNavigate('products')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Produk
+            </button>
+            <button type="button" onClick={() => onNavigate('courses')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Kelas
             </button>
             <button type="button" onClick={() => onNavigate('portfolio')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Portofolio

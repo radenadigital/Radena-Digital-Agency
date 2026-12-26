@@ -184,6 +184,45 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "description", "accessUrl", "audience", "status", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Kelas atau eCourse berbasis video YouTube yang dikelola melalui CMS Radena Digital.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "level": { "type": "string", "enum": ["Pemula", "Menengah", "Semua Level"] },
+        "instructor": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "duration": { "type": "string", "maxLength": 40 },
+        "lessonCount": { "type": "number" },
+        "youtubeUrl": { "type": "string", "maxLength": 500, "pattern": "^$|^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$" },
+        "shortDesc": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 5000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "category", "level", "instructor", "youtubeUrl", "shortDesc", "description", "imageUrl", "featured", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "CourseLesson": {
+      "title": "CourseLesson",
+      "description": "Satu materi/pelajaran video YouTube di dalam satu kelas eCourse.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "order": { "type": "number" },
+        "duration": { "type": "string", "maxLength": 40 },
+        "youtubeUrl": { "type": "string", "minLength": 12, "maxLength": 500, "pattern": "^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "order", "youtubeUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -198,6 +237,14 @@
     "/articles/{articleId}": {
       "schema": { "$ref": "#/entities/Article" },
       "description": "Artikel jurnal dan publikasi CMS Radena Digital."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Kelas atau eCourse video YouTube yang dikelola melalui CMS."
+    },
+    "/courses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/CourseLesson" },
+      "description": "Daftar materi/pelajaran video YouTube di dalam satu kelas eCourse."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

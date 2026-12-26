@@ -62,6 +62,20 @@ service cloud.firestore {
       );
     }
 
+    function isSafeYouTubeUrl(url) {
+      return url is string &&
+        url.size() >= 12 &&
+        url.size() <= 500 &&
+        url.matches('^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$');
+    }
+
+    function isSafeOptionalYouTubeUrl(url) {
+      return url is string && url.size() <= 500 && (
+        url.size() == 0 ||
+        url.matches('^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$')
+      );
+    }
+
     // ---- Validation blueprints ----
     function isValidProduct(data) {
       return data.keys().hasAll([
@@ -283,6 +297,51 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'category', 'level', 'instructor',
+          'youtubeUrl', 'shortDesc', 'description', 'imageUrl',
+          'featured', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'slug', 'category', 'level', 'instructor', 'duration', 'lessonCount',
+          'youtubeUrl', 'shortDesc', 'description', 'imageUrl',
+          'featured', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9-]+$') &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.level in ['Pemula', 'Menengah', 'Semua Level'] &&
+        data.instructor is string && data.instructor.size() >= 2 && data.instructor.size() <= 80 &&
+        (!('duration' in data) || (data.duration is string && data.duration.size() <= 40)) &&
+        (!('lessonCount' in data) || (data.lessonCount is number && data.lessonCount >= 0 && data.lessonCount <= 500)) &&
+        isSafeOptionalYouTubeUrl(data.youtubeUrl) &&
+        data.shortDesc is string && data.shortDesc.size() >= 4 && data.shortDesc.size() <= 240 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 5000 &&
+        isSafeUrl(data.imageUrl) &&
+        data.featured is bool &&
+        data.status in ['published', 'draft'] &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourseLesson(data) {
+      return data.keys().hasAll([
+          'title', 'order', 'youtubeUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'order', 'duration', 'youtubeUrl', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.order is number && data.order >= 1 && data.order <= 500 &&
+        (!('duration' in data) || (data.duration is string && data.duration.size() <= 40)) &&
+        isSafeYouTubeUrl(data.youtubeUrl) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection rules ----
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isEditorOrAdmin());
@@ -483,6 +542,53 @@ service cloud.firestore {
           'title', 'category', 'description', 'accessUrl', 'accessNote', 'audience', 'status', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isVerified() && isValidId(bonusId) && isAdmin();
+    }
+
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (existing().status == 'published' || isEditorOrAdmin());
+      allow list: if existing().status == 'published' || isEditorOrAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(courseId) && isValidCourse(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow update: if isSignedIn() && isVerified() && isValidId(courseId) && isValidCourse(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'category', 'level', 'instructor', 'duration', 'lessonCount',
+          'youtubeUrl', 'shortDesc', 'description', 'imageUrl',
+          'featured', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isEditorOrAdmin();
+
+      match /lessons/{lessonId} {
+        allow get: if isValidId(courseId) && isValidId(lessonId) && (
+          get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published' ||
+          isEditorOrAdmin()
+        );
+        allow list: if isValidId(courseId) && (
+          get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published' ||
+          isEditorOrAdmin()
+        );
+        allow create: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) &&
+          isValidCourseLesson(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/courses/$(courseId)) &&
+          isEditorOrAdmin();
+        allow update: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) &&
+          isValidCourseLesson(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isEditorOrAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'order', 'duration', 'youtubeUrl', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) && isEditorOrAdmin();
+      }
     }
   }
 }

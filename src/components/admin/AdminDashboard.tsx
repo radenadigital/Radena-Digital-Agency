@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Package,
+  PlayCircle,
   Settings,
   ShoppingCart,
   Tag,
@@ -22,6 +23,7 @@ import type {
   AnalyticsSummary,
   Article,
   Coupon,
+  Course,
   ExtraBonus,
   Inquiry,
   InquiryStatus,
@@ -36,6 +38,7 @@ import type {
 import { ROLE_LABELS } from '../../lib/formatters';
 import { AdminOverview } from './AdminOverview';
 import { ProductCmsPanel, type ProductFormInput } from './ProductCmsPanel';
+import { CourseCmsPanel, type CourseFormInput } from './CourseCmsPanel';
 import { ArticleCmsPanel, type ArticleFormInput } from './ArticleCmsPanel';
 import { CouponsPanel, type CouponFormInput } from './CouponsPanel';
 import { InquiriesPanel } from './InquiriesPanel';
@@ -59,6 +62,7 @@ interface AdminDashboardProps {
   products: Product[];
   catalogProducts: Product[];
   productAccessMap: Record<string, ProductAccess>;
+  courses: Course[];
   articles: Article[];
   coupons: Coupon[];
   bonuses: ExtraBonus[];
@@ -72,6 +76,11 @@ interface AdminDashboardProps {
   onSaveProduct: (data: ProductFormInput, existingId?: string) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
   onToggleProductStatus: (p: Product) => Promise<void>;
+  onSaveCourse: (data: CourseFormInput, existingId?: string) => Promise<void>;
+  onDeleteCourse: (id: string) => Promise<void>;
+  onToggleCourseStatus: (c: Course) => Promise<void>;
+  onLessonCountChanged: (courseId: string, nextCount: number) => Promise<void>;
+  onNotify: (text: string, tone?: 'success' | 'error') => void;
   onSaveArticle: (data: ArticleFormInput, existingId?: string) => Promise<void>;
   onDeleteArticle: (id: string) => Promise<void>;
   onToggleArticleStatus: (a: Article) => Promise<void>;
@@ -117,6 +126,7 @@ interface AdminDashboardProps {
 const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart3 }> = [
   { tab: 'overview', label: 'Statistik Penjualan', icon: BarChart3 },
   { tab: 'products', label: 'CMS Produk', icon: Package },
+  { tab: 'courses', label: 'CMS Kelas', icon: PlayCircle },
   { tab: 'articles', label: 'CMS Artikel', icon: FileText },
   { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
   { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
@@ -385,6 +395,18 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onDelete={props.onDeleteProduct}
               onToggleStatus={props.onToggleProductStatus}
               onImportFlagshipCatalog={props.onImportFlagshipCatalog}
+            />
+          )}
+
+          {activeTab === 'courses' && (
+            <CourseCmsPanel
+              courses={props.courses}
+              canEdit={props.canEditCms}
+              onSave={props.onSaveCourse}
+              onDelete={props.onDeleteCourse}
+              onToggleStatus={props.onToggleCourseStatus}
+              onLessonCountChanged={props.onLessonCountChanged}
+              onNotify={props.onNotify}
             />
           )}
 

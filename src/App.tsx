@@ -42,6 +42,7 @@ import type {
   Article,
   CartItem,
   Coupon,
+  Course,
   ExtraBonus,
   Inquiry,
   InquiryStatus,
@@ -58,10 +59,12 @@ import { Navbar } from './components/storefront/Navbar';
 import { StorefrontView } from './components/storefront/StorefrontView';
 import { CartDrawer, type AppliedCoupon } from './components/storefront/CartDrawer';
 import { ProductDetailModal } from './components/storefront/ProductDetailModal';
+import { CoursePlayerModal } from './components/storefront/CoursePlayerModal';
 import { ArticleReaderModal } from './components/storefront/ArticleReaderModal';
 import { FloatingWhatsAppButton } from './components/storefront/FloatingWhatsAppButton';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import type { ProductFormInput } from './components/admin/ProductCmsPanel';
+import type { CourseFormInput } from './components/admin/CourseCmsPanel';
 import type { ArticleFormInput } from './components/admin/ArticleCmsPanel';
 import type { CouponFormInput } from './components/admin/CouponsPanel';
 import type { ExtraBonusFormInput } from './components/admin/ExtraBonusPanel';
@@ -85,6 +88,7 @@ export function RadenaApp() {
     if (path === '/disclaimer') return 'disclaimer';
     if (path === '/faq' || path === '/bantuan') return 'faq';
     if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
+    if (path === '/kelas' || path === '/ecourse' || path === '/kursus') return 'courses';
     if (
       path === '/bank-hook' ||
       path === '/pustaka-prompt' ||
@@ -101,9 +105,11 @@ export function RadenaApp() {
   const [isAdminSentinel, setIsAdminSentinel] = useState(false);
 
   const [publicProducts, setPublicProducts] = useState<Product[]>([]);
+  const [publicCourses, setPublicCourses] = useState<Course[]>([]);
   const [publicArticles, setPublicArticles] = useState<Article[]>([]);
   const [adminProducts, setAdminProducts] = useState<Product[]>([]);
   const [productAccessMap, setProductAccessMap] = useState<Record<string, ProductAccess>>({});
+  const [adminCourses, setAdminCourses] = useState<Course[]>([]);
   const [adminArticles, setAdminArticles] = useState<Article[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [bonuses, setBonuses] = useState<ExtraBonus[]>([]);
@@ -119,6 +125,7 @@ export function RadenaApp() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
 
@@ -144,6 +151,21 @@ export function RadenaApp() {
       setPublicProducts(prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
     } catch (err) {
       console.warn('Public products read skipped:', err);
+    }
+
+    try {
+      const courseSnap = await getDocs(
+        query(collection(db, 'courses'), where('status', '==', 'published'), limit(50))
+      );
+      const list = courseSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Course, 'id'>) }));
+      list.sort((a, b) => {
+        const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? b.createdAt.toMillis() : 0;
+        return tb - ta;
+      });
+      setPublicCourses(list);
+    } catch (err) {
+      console.warn('Public courses read skipped:', err);
     }
 
     try {
@@ -190,6 +212,19 @@ export function RadenaApp() {
           setProductAccessMap(nextMap);
         } catch (err) {
           console.warn('Product access load skipped:', err);
+        }
+
+        try {
+          const cSnap = await getDocs(query(collection(db, 'courses'), limit(100)));
+          const list = cSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Course, 'id'>) }));
+          list.sort((a, b) => {
+            const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? a.createdAt.toMillis() : 0;
+            const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? b.createdAt.toMillis() : 0;
+            return tb - ta;
+          });
+          setAdminCourses(list);
+        } catch (err) {
+          console.warn('Admin courses load error:', err);
         }
 
         try {
@@ -701,6 +736,82 @@ export function RadenaApp() {
       });
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
       notify(`Status produk diubah ke ${nextStatus === 'published' ? 'Terbit' : 'Draf'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  // Course / eCourse CMS CRUD
+  const handleSaveCourse = async (data: CourseFormInput, existingId?: string) => {
+    if (!user) return;
+    const payload = {
+      title: data.title.trim(),
+      slug: slugifyClient(data.slug || data.title),
+      category: data.category.trim(),
+      level: data.level,
+      instructor: data.instructor.trim(),
+      duration: data.duration.trim(),
+      youtubeUrl: data.youtubeUrl.trim(),
+      shortDesc: data.shortDesc.trim(),
+      description: data.description.trim(),
+      imageUrl: data.imageUrl.trim(),
+      featured: data.featured,
+      status: data.status,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'courses', existingId), payload);
+        notify('Kelas berhasil diperbarui.');
+      } else {
+        const id = makeDocId('crs');
+        await setDoc(doc(db, 'courses', id), {
+          ...payload,
+          lessonCount: 0,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+        });
+        notify('Kelas baru berhasil dibuat. Klik tombol Materi untuk menambahkan daftar video.');
+      }
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+    } catch (err) {
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'courses');
+    }
+  };
+
+  const handleLessonCountChanged = async (_courseId: string, _nextCount: number) => {
+    if (!user) return;
+    await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+  };
+
+  const handleDeleteCourse = async (id: string) => {
+    if (!user) return;
+    try {
+      const lessonSnap = await getDocs(query(collection(db, 'courses', id, 'lessons'), limit(200)));
+      if (!lessonSnap.empty) {
+        const batch = writeBatch(db);
+        lessonSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+      await deleteDoc(doc(db, 'courses', id));
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify('Kelas beserta seluruh materinya berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus kelas.'), 'error');
+    }
+  };
+
+  const handleToggleCourseStatus = async (c: Course) => {
+    if (!user) return;
+    const nextStatus = c.status === 'published' ? 'draft' : 'published';
+    try {
+      await updateDoc(doc(db, 'courses', c.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify(`Status kelas diubah ke ${nextStatus === 'published' ? 'Terbit' : 'Draf'}.`);
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     }
@@ -1513,6 +1624,7 @@ export function RadenaApp() {
           products={adminProducts}
           catalogProducts={displayProducts}
           productAccessMap={productAccessMap}
+          courses={adminCourses}
           articles={adminArticles}
           coupons={coupons}
           bonuses={bonuses}
@@ -1526,6 +1638,11 @@ export function RadenaApp() {
           onSaveProduct={handleSaveProduct}
           onDeleteProduct={handleDeleteProduct}
           onToggleProductStatus={handleToggleProductStatus}
+          onSaveCourse={handleSaveCourse}
+          onDeleteCourse={handleDeleteCourse}
+          onToggleCourseStatus={handleToggleCourseStatus}
+          onLessonCountChanged={handleLessonCountChanged}
+          onNotify={notify}
           onSaveArticle={handleSaveArticle}
           onDeleteArticle={handleDeleteArticle}
           onToggleArticleStatus={handleToggleArticleStatus}
@@ -1576,6 +1693,7 @@ export function RadenaApp() {
             currentView={currentView}
             settings={settings}
             products={displayProducts}
+            courses={publicCourses}
             articles={displayArticles}
             orders={orders}
             user={user}
@@ -1588,6 +1706,7 @@ export function RadenaApp() {
             }}
             onOpenCart={() => setCartOpen(true)}
             onSelectProduct={(p) => setSelectedProduct(p)}
+            onSelectCourse={(c) => setSelectedCourse(c)}
             onAddToCart={handleAddToCart}
             onSelectArticle={(a) => setSelectedArticle(a)}
             onSignIn={handleSignIn}
@@ -1622,6 +1741,13 @@ export function RadenaApp() {
         product={selectedProduct}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+      />
+
+      <CoursePlayerModal
+        course={selectedCourse}
+        relatedCourses={publicCourses.filter((c) => c.id !== selectedCourse?.id)}
+        onClose={() => setSelectedCourse(null)}
+        onSelectCourse={(c) => setSelectedCourse(c)}
       />
 
       <ArticleReaderModal

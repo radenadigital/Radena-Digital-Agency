@@ -1,0 +1,373 @@
+import { useEffect, useState } from 'react';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  GraduationCap,
+  ListVideo,
+  Play,
+  X,
+} from 'lucide-react';
+import type { Course, CourseLesson } from '../../types/cms';
+import { db } from '../../lib/firebase';
+import {
+  buildYouTubeEmbedUrl,
+  formatDateID,
+  getYouTubeThumbnailUrl,
+  isSafeExternalHttpsUrl,
+} from '../../lib/formatters';
+import { SafeImage } from '../common/SafeImage';
+
+interface CoursePlayerModalProps {
+  course: Course | null;
+  relatedCourses?: Course[];
+  onClose: () => void;
+  onSelectCourse: (course: Course) => void;
+}
+
+export function CoursePlayerModal({
+  course,
+  relatedCourses = [],
+  onClose,
+  onSelectCourse,
+}: CoursePlayerModalProps) {
+  const [lessons, setLessons] = useState<CourseLesson[]>([]);
+  const [loadingLessons, setLoadingLessons] = useState(false);
+  const [activeLessonIndex, setActiveLessonIndex] = useState(0);
+
+  useEffect(() => {
+    if (!course) {
+      setLessons([]);
+      setActiveLessonIndex(0);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingLessons(true);
+    setActiveLessonIndex(0);
+
+    const load = async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'courses', course.id, 'lessons'),
+            orderBy('order', 'asc'),
+            limit(200)
+          )
+        );
+        if (!cancelled) {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CourseLesson, 'id'>) }))
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+          setLessons(list);
+        }
+      } catch (err) {
+        console.warn('Course lessons read skipped:', err);
+        if (!cancelled) setLessons([]);
+      } finally {
+        if (!cancelled) setLoadingLessons(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [course?.id]);
+
+  useEffect(() => {
+    if (!course) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [course, onClose]);
+
+  if (!course) return null;
+
+  const hasPlaylist = lessons.length > 0;
+  const activeLesson = hasPlaylist
+    ? lessons[Math.min(activeLessonIndex, lessons.length - 1)]
+    : null;
+  const activeVideoUrl = activeLesson ? activeLesson.youtubeUrl : course.youtubeUrl;
+  const embedUrl = buildYouTubeEmbedUrl(activeVideoUrl);
+  const safeYoutubeLink =
+    activeVideoUrl && isSafeExternalHttpsUrl(activeVideoUrl) ? activeVideoUrl : '';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label={course.title}
+    >
+      <div className="fixed inset-0 bg-[#0A1628]/75 backdrop-blur-[2px]" onClick={onClose} />
+
+      <div
+        className={`relative bg-[#F6F8FB] border border-[#D9E1EC] w-full ${
+          hasPlaylist ? 'max-w-6xl' : 'max-w-4xl'
+        } max-h-[92vh] overflow-y-auto shadow-2xl`}
+      >
+        <div className="triad-rule w-full" aria-hidden="true" />
+
+        {/* Header */}
+        <div className="px-5 sm:px-7 py-4 bg-[#0F2242] text-white flex items-start justify-between gap-4 border-b border-[#2563EB]/30">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#FACC15]">
+              <span className="font-semibold">{course.category}</span>
+              <span aria-hidden="true" className="text-[#93C5FD]">·</span>
+              <span className="text-[#E2E8F0]">{course.level}</span>
+              {hasPlaylist && (
+                <>
+                  <span aria-hidden="true" className="text-[#93C5FD]">·</span>
+                  <span className="font-mono text-[#E2E8F0]">{lessons.length} materi</span>
+                </>
+              )}
+            </div>
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-white leading-snug">
+              {course.title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup pemutar kelas"
+            className="w-9 h-9 bg-[#163366] text-white hover:bg-[#B91C1C] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Video Area + Optional Playlist Sidebar */}
+        <div className={hasPlaylist ? 'grid grid-cols-1 lg:grid-cols-12' : ''}>
+          {/* Left / Main Video & Info */}
+          <div className={hasPlaylist ? 'lg:col-span-8 flex flex-col' : ''}>
+            <div className="bg-[#0A1628]">
+              {embedUrl ? (
+                <div className="relative w-full aspect-video">
+                  <iframe
+                    key={activeVideoUrl}
+                    src={embedUrl}
+                    title={activeLesson ? activeLesson.title : course.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              ) : (
+                <div className="aspect-video flex flex-col items-center justify-center gap-3 p-6 text-center text-[#CBD5E1]">
+                  <Play className="w-10 h-10 text-[#FACC15]" />
+                  <p className="text-sm">
+                    {loadingLessons
+                      ? 'Memuat daftar materi...'
+                      : 'Video YouTube belum tersedia untuk diputar langsung di halaman ini.'}
+                  </p>
+                  {safeYoutubeLink && (
+                    <a
+                      href={safeYoutubeLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Buka Video di YouTube
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Active Lesson Controls */}
+            {activeLesson && (
+              <div className="px-5 py-3.5 bg-white border-b border-[#D9E1EC] flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-mono font-semibold text-[#1D4ED8]">
+                    Materi {String(activeLessonIndex + 1).padStart(2, '0')} dari{' '}
+                    {String(lessons.length).padStart(2, '0')}
+                    {activeLesson.duration ? ` · ${activeLesson.duration}` : ''}
+                  </p>
+                  <p className="font-serif text-base sm:text-lg font-semibold text-[#0F172A] truncate">
+                    {activeLesson.title}
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={activeLessonIndex <= 0}
+                    onClick={() => setActiveLessonIndex((i) => Math.max(0, i - 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:border-[#1D4ED8] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeLessonIndex >= lessons.length - 1}
+                    onClick={() => setActiveLessonIndex((i) => Math.min(lessons.length - 1, i + 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Berikutnya
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Metadata & Description */}
+            <div className="p-5 sm:p-7 space-y-5">
+              {activeLesson?.notes && (
+                <div className="bg-[#EFF6FF] border border-[#BFDBFE] p-4 space-y-1">
+                  <p className="text-xs font-semibold text-[#1E3A8A]">Catatan Materi Ini</p>
+                  <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">
+                    {activeLesson.notes}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#D9E1EC]">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#334155]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <GraduationCap className="w-4 h-4 text-[#1D4ED8]" />
+                    <strong className="text-[#0F172A]">{course.instructor}</strong>
+                  </span>
+                  {course.duration && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-[#A16207]" />
+                      <span>{course.duration}</span>
+                    </span>
+                  )}
+                  <span className="text-[#64748B]">Dipublikasikan {formatDateID(course.createdAt)}</span>
+                </div>
+
+                {safeYoutubeLink && (
+                  <a
+                    href={safeYoutubeLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Tonton di YouTube
+                  </a>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">
+                  Tentang Kelas Ini
+                </h3>
+                <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">
+                  {course.description}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Multi-Lesson Curriculum Sidebar */}
+          {hasPlaylist && (
+            <aside className="lg:col-span-4 bg-white border-t lg:border-t-0 lg:border-l border-[#D9E1EC] flex flex-col max-h-[420px] lg:max-h-[680px]">
+              <div className="px-4 py-3.5 bg-[#EEF2F7] border-b border-[#D9E1EC] flex items-center justify-between gap-2 shrink-0">
+                <p className="text-xs font-semibold text-[#0F2242] inline-flex items-center gap-1.5">
+                  <ListVideo className="w-4 h-4 text-[#1D4ED8]" />
+                  Daftar Materi ({lessons.length})
+                </p>
+              </div>
+
+              <div className="divide-y divide-[#EEF2F7] overflow-y-auto flex-1">
+                {lessons.map((lsn, idx) => {
+                  const active = idx === activeLessonIndex;
+                  return (
+                    <button
+                      key={lsn.id}
+                      type="button"
+                      onClick={() => setActiveLessonIndex(idx)}
+                      className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0F2242] text-white'
+                          : 'bg-white text-[#0F172A] hover:bg-[#F6F8FB]'
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 shrink-0 font-mono text-[11px] font-semibold flex items-center justify-center mt-0.5 ${
+                          active
+                            ? 'bg-[#FACC15] text-[#0A1628]'
+                            : 'bg-[#EEF2F7] text-[#334155]'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p
+                          className={`text-xs font-semibold leading-snug line-clamp-2 ${
+                            active ? 'text-white' : 'text-[#0F172A]'
+                          }`}
+                        >
+                          {lsn.title}
+                        </p>
+                        <p
+                          className={`text-[11px] flex items-center gap-1.5 ${
+                            active ? 'text-[#FDE047]' : 'text-[#64748B]'
+                          }`}
+                        >
+                          <Play className="w-3 h-3 shrink-0" />
+                          <span>{lsn.duration || 'Video YouTube'}</span>
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+        </div>
+
+        {/* Related Courses */}
+        {relatedCourses.length > 0 && (
+          <div className="px-5 sm:px-7 py-6 border-t border-[#D9E1EC] space-y-3 bg-[#F6F8FB]">
+            <h3 className="font-serif text-lg font-semibold text-[#0F172A]">Kelas Lainnya</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {relatedCourses.slice(0, 3).map((rel) => {
+                const thumb = rel.imageUrl || getYouTubeThumbnailUrl(rel.youtubeUrl) || '';
+                return (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => onSelectCourse(rel)}
+                    className="text-left bg-white border border-[#D9E1EC] hover:border-[#2563EB] transition-colors overflow-hidden cursor-pointer flex flex-col"
+                  >
+                    <div className="aspect-video bg-[#0F2242] overflow-hidden relative">
+                      <SafeImage
+                        src={thumb}
+                        alt={rel.title}
+                        fallbackTitle={rel.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute inset-0 bg-[#0A1628]/25 flex items-center justify-center">
+                        <span className="w-8 h-8 rounded-full bg-[#B91C1C]/90 text-white flex items-center justify-center">
+                          <Play className="w-3.5 h-3.5 ml-0.5" />
+                        </span>
+                      </span>
+                    </div>
+                    <div className="p-3 space-y-1">
+                      <p className="text-[11px] font-semibold text-[#1D4ED8] truncate">
+                        {rel.category}
+                        {rel.lessonCount ? ` · ${rel.lessonCount} materi` : ''}
+                      </p>
+                      <p className="font-serif text-sm font-semibold text-[#0F172A] line-clamp-2 leading-snug">
+                        {rel.title}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

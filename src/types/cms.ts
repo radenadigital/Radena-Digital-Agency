@@ -181,9 +181,43 @@ export interface ExtraBonus {
   updatedAt?: Timestamp | string | null;
 }
 
+export type CourseLevel = 'Pemula' | 'Menengah' | 'Semua Level';
+
+export interface Course {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  level: CourseLevel;
+  instructor: string;
+  duration?: string;
+  lessonCount?: number;
+  youtubeUrl: string;
+  shortDesc: string;
+  description: string;
+  imageUrl: string;
+  featured: boolean;
+  status: PublishStatus;
+  authorId: string;
+  createdAt?: Timestamp | string | null;
+  updatedAt?: Timestamp | string | null;
+}
+
+export interface CourseLesson {
+  id: string;
+  title: string;
+  order: number;
+  duration?: string;
+  youtubeUrl: string;
+  notes?: string;
+  createdAt?: Timestamp | string | null;
+  updatedAt?: Timestamp | string | null;
+}
+
 export type AppView =
   | 'home'
   | 'products'
+  | 'courses'
   | 'portfolio'
   | 'tools'
   | 'articles'
@@ -195,6 +229,7 @@ export type AppView =
 export type AdminTab =
   | 'overview'
   | 'products'
+  | 'courses'
   | 'articles'
   | 'coupons'
   | 'orders'

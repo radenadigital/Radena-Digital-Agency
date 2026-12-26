@@ -30,6 +30,15 @@ export const ARTICLE_CATEGORY_SUGGESTIONS = [
   'Tools AI',
 ] as const;
 
+export const COURSE_CATEGORY_SUGGESTIONS = [
+  'Digital Marketing',
+  'AI & Produktivitas',
+  'Bisnis & UMKM',
+  'Desain & Konten',
+  'Website & Funnel',
+  'Keuangan & Finansial',
+] as const;
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroEyebrow: 'Mesin Aset Digital & Solusi UMKM',
   heroTitle: 'Ekosistem Produk Digital, Edukasi & Tools Praktis untuk UMKM',

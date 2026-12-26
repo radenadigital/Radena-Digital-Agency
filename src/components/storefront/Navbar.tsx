@@ -11,6 +11,7 @@ interface NavbarProps {
 const NAV_ITEMS: Array<{ view: AppView; label: string; hideOnTablet?: boolean }> = [
   { view: 'home', label: 'Beranda' },
   { view: 'products', label: 'Produk' },
+  { view: 'courses', label: 'Kelas' },
   { view: 'portfolio', label: 'Portofolio' },
   { view: 'tools', label: 'Tools' },
   { view: 'articles', label: 'Artikel' },
