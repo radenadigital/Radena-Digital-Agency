@@ -156,6 +156,8 @@ export interface Coupon {
 export interface Inquiry {
   id: string;
   name: string;
+  whatsapp?: string;
+  email?: string;
   contact?: string;
   topic: string;
   message: string;

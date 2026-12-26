@@ -250,9 +250,11 @@ service cloud.firestore {
           'name', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'contact', 'topic', 'message', 'status', 'adminNote', 'senderUid', 'createdAt', 'updatedAt'
+          'name', 'whatsapp', 'email', 'contact', 'topic', 'message', 'status', 'adminNote', 'senderUid', 'createdAt', 'updatedAt'
         ]) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 30)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('contact' in data) || (data.contact is string && data.contact.size() <= 100)) &&
         data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 120 &&
         data.message is string && data.message.size() >= 5 && data.message.size() <= 600 &&

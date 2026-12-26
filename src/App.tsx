@@ -1404,14 +1404,18 @@ export function RadenaApp() {
   // Tanya Admin lead inbox handlers
   const handleSubmitInquiry = async (payload: {
     name: string;
-    contact: string;
+    whatsapp: string;
+    email: string;
     topic: string;
     message: string;
   }) => {
     const id = makeDocId('inq');
+    const cleanWa = payload.whatsapp.trim().slice(0, 30);
+    const cleanEmail = payload.email.trim().slice(0, 160);
     const docData = {
       name: payload.name.trim().slice(0, 80),
-      ...(payload.contact.trim() ? { contact: payload.contact.trim().slice(0, 100) } : {}),
+      ...(cleanWa ? { whatsapp: cleanWa } : {}),
+      ...(cleanEmail ? { email: cleanEmail } : {}),
       topic: payload.topic.trim().slice(0, 120) || 'Konsultasi Umum',
       message: payload.message.trim().slice(0, 600),
       status: 'new' as InquiryStatus,
@@ -1457,15 +1461,21 @@ export function RadenaApp() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          inquiries: rows.map((r) => ({
-            createdAtLabel: formatDateID(r.createdAt),
-            name: r.name,
-            contact: r.contact || '',
-            topic: r.topic,
-            message: r.message,
-            status: r.status,
-            adminNote: r.adminNote || '',
-          })),
+          inquiries: rows.map((r) => {
+            const legacy = (r.contact || '').trim();
+            const whatsapp = (r.whatsapp || '').trim() || (legacy && !legacy.includes('@') ? legacy : '');
+            const email = (r.email || '').trim() || (legacy && legacy.includes('@') ? legacy : '');
+            return {
+              createdAtLabel: formatDateID(r.createdAt),
+              name: r.name,
+              whatsapp,
+              email,
+              topic: r.topic,
+              message: r.message,
+              status: r.status,
+              adminNote: r.adminNote || '',
+            };
+          }),
         }),
       });
       if (!resp.ok) throw new Error('Ekspor CSV pesan gagal.');

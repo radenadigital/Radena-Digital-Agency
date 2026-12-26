@@ -400,6 +400,8 @@ app.post('/api/export/customers-csv', (req: Request, res: Response) => {
 
 interface IncomingInquiry {
   name?: string;
+  whatsapp?: string;
+  email?: string;
   contact?: string;
   topic?: string;
   message?: string;
@@ -413,15 +415,19 @@ app.post('/api/export/inquiries-csv', (req: Request, res: Response) => {
   const inquiries: IncomingInquiry[] = Array.isArray(req.body?.inquiries)
     ? req.body.inquiries.slice(0, 2000)
     : [];
-  const headers = ['Tanggal', 'Nama', 'Kontak', 'Topik', 'Pertanyaan', 'Status', 'Catatan Admin'];
+  const headers = ['Tanggal', 'Nama', 'No. WhatsApp', 'Email', 'Topik', 'Pertanyaan', 'Status', 'Catatan Admin'];
   const lines = [headers.map(sanitizeCsvCell).join(',')];
 
   for (const item of inquiries) {
+    const legacy = (item.contact || '').trim();
+    const whatsapp = (item.whatsapp || '').trim() || (legacy && !legacy.includes('@') ? legacy : '');
+    const email = (item.email || '').trim() || (legacy && legacy.includes('@') ? legacy : '');
     lines.push(
       [
         item.createdAtLabel || '-',
         item.name,
-        item.contact || '-',
+        whatsapp || '-',
+        email || '-',
         item.topic,
         item.message,
         item.status || 'new',

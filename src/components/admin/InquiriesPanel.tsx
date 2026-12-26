@@ -23,10 +23,26 @@ const STATUS_COLORS: Record<InquiryStatus, string> = {
   closed: 'text-[#15803D]',
 };
 
+function getInquiryWhatsapp(inquiry: Inquiry): string {
+  const wa = (inquiry.whatsapp || '').trim();
+  if (wa) return wa;
+  const legacy = (inquiry.contact || '').trim();
+  if (legacy && !legacy.includes('@')) return legacy;
+  return '';
+}
+
+function getInquiryEmail(inquiry: Inquiry): string {
+  const email = (inquiry.email || '').trim();
+  if (email) return email;
+  const legacy = (inquiry.contact || '').trim();
+  if (legacy && legacy.includes('@')) return legacy;
+  return '';
+}
+
 function extractPhoneReplyUrl(inquiry: Inquiry): string | null {
-  const contact = (inquiry.contact || '').trim();
-  if (!contact || contact.includes('@')) return null;
-  const digits = normalizeWhatsAppNumber(contact);
+  const rawPhone = getInquiryWhatsapp(inquiry);
+  if (!rawPhone) return null;
+  const digits = normalizeWhatsAppNumber(rawPhone);
   if (digits.length < 9 || digits.length > 15) return null;
   const replyText = [
     `Halo ${inquiry.name}, terima kasih telah menghubungi Radena Digital.`,
@@ -67,6 +83,8 @@ export function InquiriesPanel({
       const matchQ =
         !q ||
         inq.name.toLowerCase().includes(q) ||
+        (inq.whatsapp || '').toLowerCase().includes(q) ||
+        (inq.email || '').toLowerCase().includes(q) ||
         (inq.contact || '').toLowerCase().includes(q) ||
         inq.topic.toLowerCase().includes(q) ||
         inq.message.toLowerCase().includes(q);
@@ -223,7 +241,15 @@ export function InquiriesPanel({
                     </td>
                     <td className="py-3 px-4 align-top">
                       <p className="text-[#0F172A] font-medium whitespace-nowrap">{inq.name}</p>
-                      <p className="text-xs font-mono text-[#64748B]">{inq.contact || 'Tanpa kontak'}</p>
+                      {getInquiryWhatsapp(inq) && (
+                        <p className="text-xs font-mono text-[#15803D]">{getInquiryWhatsapp(inq)}</p>
+                      )}
+                      {getInquiryEmail(inq) && (
+                        <p className="text-xs font-mono text-[#64748B]">{getInquiryEmail(inq)}</p>
+                      )}
+                      {!getInquiryWhatsapp(inq) && !getInquiryEmail(inq) && (
+                        <p className="text-xs font-mono text-[#94A3B8]">Tanpa kontak</p>
+                      )}
                     </td>
                     <td className="py-3 px-4 align-top max-w-[360px]">
                       <p className="text-xs font-semibold text-[#1D4ED8]">{inq.topic}</p>
@@ -342,7 +368,25 @@ export function InquiriesPanel({
                     {STATUS_LABELS[selected.status]}
                   </span>
                 </div>
-                <p className="font-mono text-[#0F172A]">{selected.contact || 'Tidak menyertakan kontak'}</p>
+                <div className="space-y-1 font-mono text-[#0F172A]">
+                  <p>
+                    <span className="text-[#64748B] font-sans">No. WhatsApp: </span>
+                    {getInquiryWhatsapp(selected) || '-'}
+                  </p>
+                  <p>
+                    <span className="text-[#64748B] font-sans">Email: </span>
+                    {getInquiryEmail(selected) ? (
+                      <a
+                        href={`mailto:${getInquiryEmail(selected)}`}
+                        className="text-[#1D4ED8] hover:underline"
+                      >
+                        {getInquiryEmail(selected)}
+                      </a>
+                    ) : (
+                      '-'
+                    )}
+                  </p>
+                </div>
                 <p className="font-semibold text-[#1D4ED8]">{selected.topic}</p>
                 <p className="text-sm text-[#0F172A] leading-relaxed whitespace-pre-line pt-1 border-t border-[#EEF2F7]">
                   {selected.message}

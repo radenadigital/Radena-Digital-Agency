@@ -10,7 +10,8 @@ interface FloatingWhatsAppButtonProps {
   defaultEmail?: string;
   onSubmitInquiry?: (payload: {
     name: string;
-    contact: string;
+    whatsapp: string;
+    email: string;
     topic: string;
     message: string;
   }) => Promise<void>;
@@ -34,7 +35,8 @@ export function FloatingWhatsAppButton({
 }: FloatingWhatsAppButtonProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(defaultName);
-  const [contact, setContact] = useState(defaultEmail);
+  const [whatsapp, setWhatsapp] = useState('');
+  const [email, setEmail] = useState(defaultEmail);
   const [topic, setTopic] = useState(GENERAL_TOPICS[0]);
   const [message, setMessage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -49,8 +51,8 @@ export function FloatingWhatsAppButton({
   }, [defaultName, name]);
 
   useEffect(() => {
-    if (defaultEmail && !contact) setContact(defaultEmail);
-  }, [defaultEmail, contact]);
+    if (defaultEmail && !email) setEmail(defaultEmail);
+  }, [defaultEmail, email]);
 
   // Close with Escape key
   useEffect(() => {
@@ -69,14 +71,16 @@ export function FloatingWhatsAppButton({
 
   const formattedMessage = useMemo(() => {
     const cleanName = name.trim();
-    const cleanContact = contact.trim();
+    const cleanWa = whatsapp.trim();
+    const cleanEmail = email.trim();
     const cleanMsg = message.trim();
 
     return [
       'Halo Admin Radena Digital, saya ingin bertanya:',
       '',
       cleanName ? `Nama: ${cleanName}` : '',
-      cleanContact ? `Kontak: ${cleanContact}` : '',
+      cleanWa ? `No. WhatsApp: ${cleanWa}` : '',
+      cleanEmail ? `Email: ${cleanEmail}` : '',
       `Topik: ${topic}`,
       '',
       'Pertanyaan:',
@@ -87,7 +91,7 @@ export function FloatingWhatsAppButton({
         return idx > 0 && arr[idx - 1] !== '';
       })
       .join('\n');
-  }, [name, contact, topic, message]);
+  }, [name, whatsapp, email, topic, message]);
 
   const waUrl = buildWhatsAppUrl(whatsappNumber, formattedMessage);
   const isFormReady = name.trim().length >= 2 && message.trim().length >= 5;
@@ -106,10 +110,23 @@ export function FloatingWhatsAppButton({
       setErrorMsg('Mohon tulis pertanyaan singkat (minimal 5 karakter).');
       return;
     }
+    const cleanWa = whatsapp.trim();
+    const cleanEmail = email.trim();
+    if (cleanWa && normalizeWhatsAppNumber(cleanWa).length < 8) {
+      e.preventDefault();
+      setErrorMsg('Nomor WhatsApp kurang lengkap (minimal 8 digit) atau kosongkan jika tidak diisi.');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      e.preventDefault();
+      setErrorMsg('Format email belum valid atau kosongkan jika tidak diisi.');
+      return;
+    }
     if (onSubmitInquiry) {
       void onSubmitInquiry({
         name: name.trim().slice(0, 80),
-        contact: contact.trim().slice(0, 100),
+        whatsapp: cleanWa.slice(0, 30),
+        email: cleanEmail.slice(0, 160),
         topic: topic.slice(0, 120),
         message: message.trim().slice(0, 600),
       }).catch(() => {
@@ -198,16 +215,40 @@ export function FloatingWhatsAppButton({
             </div>
 
             <div>
-              <label htmlFor="wa-inquiry-contact" className="block text-xs font-medium text-[#334155] mb-1">
-                No. WhatsApp / Email (Opsional)
+              <label htmlFor="wa-inquiry-whatsapp" className="block text-xs font-medium text-[#334155] mb-1">
+                No. WhatsApp (Opsional)
               </label>
               <input
-                id="wa-inquiry-contact"
-                type="text"
-                maxLength={100}
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="Contoh: 0812xxxx atau email@domain.id"
+                id="wa-inquiry-whatsapp"
+                type="tel"
+                inputMode="tel"
+                maxLength={30}
+                value={whatsapp}
+                onChange={(e) => {
+                  setWhatsapp(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                  if (sentNotice) setSentNotice(false);
+                }}
+                placeholder="Contoh: 081234567890"
+                className="w-full px-3 py-2 text-xs bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="wa-inquiry-email" className="block text-xs font-medium text-[#334155] mb-1">
+                Email (Opsional)
+              </label>
+              <input
+                id="wa-inquiry-email"
+                type="email"
+                maxLength={160}
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                  if (sentNotice) setSentNotice(false);
+                }}
+                placeholder="Contoh: email@domain.id"
                 className="w-full px-3 py-2 text-xs bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
               />
             </div>

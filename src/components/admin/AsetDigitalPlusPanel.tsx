@@ -178,7 +178,7 @@ export function AsetDigitalPlusPanel({
             Aset Digital Plus
           </h2>
           <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
-            Kurasi paket terbaik e-Course, bundle eBook, template bisnis &amp; spreadsheet, desain/slide, video konten, serta toolkit web &amp; AI GPT. Disajikan rapi per sub kategori tanpa memenuhi etalase utama.
+            Koleksi lengkap e-Course, Audio Series Bisnis, bundle eBook, template bisnis &amp; spreadsheet, desain/slide, video konten, template Islami &amp; kutipan Canva, serta toolkit web &amp; AI GPT. Disajikan rapi per sub kategori tanpa memenuhi etalase utama.
           </p>
         </div>
         {!canAccessLinks && (
@@ -196,9 +196,9 @@ export function AsetDigitalPlusPanel({
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Total Paket Terkurasi</p>
+          <p className="text-[11px] sm:text-xs text-[#64748B]">Total Aset Digital</p>
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
-            {data ? data.items.length : '—'}
+            {data ? data.items.length.toLocaleString('id-ID') : '—'}
           </p>
         </div>
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
@@ -406,7 +406,7 @@ export function AsetDigitalPlusPanel({
               <p className="text-xs text-[#64748B]">
                 Halaman <strong className="text-[#0F2242] font-mono">{page}</strong> dari{' '}
                 <strong className="text-[#0F2242] font-mono">{totalPages}</strong> (
-                <span className="font-mono">{filtered.length}</span> aset)
+                <span className="font-mono">{filtered.length.toLocaleString('id-ID')}</span> aset)
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -418,6 +418,23 @@ export function AsetDigitalPlusPanel({
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Sebelumnya
                 </button>
+                <label htmlFor="adp-page-jump" className="sr-only">
+                  Lompat ke halaman
+                </label>
+                <input
+                  id="adp-page-jump"
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={page}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (Number.isFinite(next) && next >= 1) {
+                      setPage(Math.min(totalPages, Math.floor(next)));
+                    }
+                  }}
+                  className="w-16 px-2 py-1.5 text-xs font-mono text-center bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                />
                 <button
                   type="button"
                   disabled={page >= totalPages}

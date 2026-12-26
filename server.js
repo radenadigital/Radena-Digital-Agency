@@ -1,0 +1,462 @@
+// server.ts
+import express from "express";
+import crypto from "crypto";
+import fs from "fs";
+import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
+dotenv.config();
+var __filename = fileURLToPath(import.meta.url);
+var __dirname = path.dirname(__filename);
+var app = express();
+var PORT = Number(process.env.PORT) || 3e3;
+var isProduction = process.env.NODE_ENV === "production";
+app.disable("x-powered-by");
+app.use(express.json({ limit: "512kb" }));
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+function sanitizeCsvCell(val) {
+  const str = String(val ?? "");
+  const trimmed = str.replace(/\r?\n/g, " ");
+  const safe = /^[=+\-@\t\r]/.test(trimmed) ? `'${trimmed}` : trimmed;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+function toSlug(input) {
+  return input.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 120);
+}
+var MONTH_LABELS_ID = {
+  "01": "Jan",
+  "02": "Feb",
+  "03": "Mar",
+  "04": "Apr",
+  "05": "Mei",
+  "06": "Jun",
+  "07": "Jul",
+  "08": "Agu",
+  "09": "Sep",
+  "10": "Okt",
+  "11": "Nov",
+  "12": "Des"
+};
+app.get("/api/health", (_req, res) => {
+  res.json({
+    service: "Radena Digital API",
+    status: "ok",
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+});
+app.post("/api/cms/slugify", (req, res) => {
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  if (!title) {
+    res.status(400).json({ error: "Judul konten wajib diisi." });
+    return;
+  }
+  const slug = toSlug(title) || `konten-${Date.now()}`;
+  const words = content ? content.split(/\s+/).filter(Boolean).length : 0;
+  const readTimeMinutes = Math.max(1, Math.min(120, Math.ceil(words / 180)));
+  res.json({ slug, wordCount: words, readTimeMinutes });
+});
+app.post("/api/orders/validate", (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (items.length === 0 || items.length > 50) {
+    res.status(400).json({ error: "Keranjang belanja tidak valid." });
+    return;
+  }
+  let totalAmount = 0;
+  let totalItems = 0;
+  const normalized = [];
+  for (const raw of items) {
+    const productId = typeof raw?.productId === "string" ? raw.productId.trim() : "";
+    const quantity = Number(raw?.quantity);
+    const unitPrice = Number(raw?.unitPrice);
+    if (!productId || !Number.isFinite(quantity) || quantity < 1 || quantity > 1e3) {
+      res.status(400).json({ error: "Jumlah produk tidak valid." });
+      return;
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1e9) {
+      res.status(400).json({ error: "Harga produk tidak valid." });
+      return;
+    }
+    const subtotal = Math.round(unitPrice * Math.floor(quantity));
+    totalAmount += subtotal;
+    totalItems += Math.floor(quantity);
+    normalized.push({ productId, quantity: Math.floor(quantity), unitPrice: Math.round(unitPrice), subtotal });
+  }
+  const now = /* @__PURE__ */ new Date();
+  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  res.json({ valid: true, totalAmount, totalItems, monthKey, items: normalized });
+});
+app.post("/api/coupons/apply", (req, res) => {
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  const coupon = req.body?.coupon;
+  if (rawItems.length === 0 || rawItems.length > 50 || !coupon || typeof coupon !== "object") {
+    res.status(400).json({ error: "Data keranjang atau kupon tidak valid." });
+    return;
+  }
+  const code = typeof coupon.code === "string" ? coupon.code.trim().toUpperCase() : "";
+  const status = String(coupon.status || "inactive");
+  const discountType = coupon.discountType === "fixed" ? "fixed" : "percent";
+  const discountValue = Number(coupon.discountValue) || 0;
+  const targetCategory = typeof coupon.targetCategory === "string" ? coupon.targetCategory.trim() : "Semua";
+  const minPurchase = Math.max(0, Number(coupon.minPurchase) || 0);
+  const maxUses = Math.max(0, Number(coupon.maxUses) || 0);
+  const usedCount = Math.max(0, Number(coupon.usedCount) || 0);
+  if (!code || status !== "active") {
+    res.status(400).json({ error: "Kode kupon tidak aktif atau sudah berakhir." });
+    return;
+  }
+  if (maxUses > 0 && usedCount >= maxUses) {
+    res.status(400).json({ error: "Kuota penggunaan kode kupon sudah habis." });
+    return;
+  }
+  const items = rawItems.map((raw) => {
+    const quantity = Math.max(1, Math.min(1e3, Math.floor(Number(raw?.quantity) || 1)));
+    const unitPrice = Math.max(0, Math.round(Number(raw?.unitPrice) || 0));
+    const category = typeof raw?.category === "string" ? raw.category.trim() : "";
+    const lineTotal = unitPrice * quantity;
+    return { productId: String(raw?.productId || ""), category, quantity, unitPrice, lineTotal };
+  });
+  const cartSubtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+  const targetLower = targetCategory.toLowerCase();
+  const isAllCategories = targetLower === "semua" || targetLower === "all";
+  const eligibleItems = items.filter(
+    (i) => isAllCategories ? true : i.category.toLowerCase() === targetLower
+  );
+  if (eligibleItems.length === 0) {
+    res.status(400).json({ error: `Kupon ${code} hanya berlaku untuk kategori ${targetCategory}.` });
+    return;
+  }
+  const eligibleSubtotal = eligibleItems.reduce((s, i) => s + i.lineTotal, 0);
+  if (eligibleSubtotal < minPurchase) {
+    res.status(400).json({
+      error: `Minimal belanja kategori ${targetCategory} sebesar Rp ${minPurchase.toLocaleString("id-ID")} untuk memakai kupon ${code}.`
+    });
+    return;
+  }
+  const rawDiscount = discountType === "percent" ? Math.round(eligibleSubtotal * Math.min(100, Math.max(1, discountValue)) / 100) : Math.round(Math.max(0, discountValue));
+  const totalDiscount = Math.min(eligibleSubtotal, rawDiscount);
+  const itemDiscounts = {};
+  let remaining = totalDiscount;
+  eligibleItems.forEach((item, idx) => {
+    if (idx === eligibleItems.length - 1) {
+      itemDiscounts[item.productId] = Math.min(item.lineTotal, Math.max(0, remaining));
+    } else {
+      const share = eligibleSubtotal > 0 ? Math.floor(totalDiscount * item.lineTotal / eligibleSubtotal) : 0;
+      const clamped = Math.min(item.lineTotal, Math.max(0, share));
+      itemDiscounts[item.productId] = clamped;
+      remaining -= clamped;
+    }
+  });
+  const finalDiscount = Object.values(itemDiscounts).reduce((s, v) => s + v, 0);
+  res.json({
+    valid: true,
+    code,
+    targetCategory,
+    discountType,
+    discountValue,
+    eligibleSubtotal,
+    discountAmount: finalDiscount,
+    finalTotal: Math.max(0, cartSubtotal - finalDiscount),
+    itemDiscounts
+  });
+});
+app.post("/api/analytics/summary", (req, res) => {
+  const orders = Array.isArray(req.body?.orders) ? req.body.orders.slice(0, 1e3) : [];
+  const validRevenueStatuses = /* @__PURE__ */ new Set(["paid", "completed"]);
+  let totalRevenue = 0;
+  let completedCount = 0;
+  let pendingCount = 0;
+  let paidCount = 0;
+  let cancelledCount = 0;
+  const monthlyMap = /* @__PURE__ */ new Map();
+  const categoryMap = /* @__PURE__ */ new Map();
+  for (const order of orders) {
+    const amount = Number(order?.totalAmount) || 0;
+    const status = String(order?.status || "pending");
+    const monthKey = typeof order?.monthKey === "string" && /^\d{4}-\d{2}$/.test(order.monthKey) ? order.monthKey : "2026-12";
+    const category = typeof order?.category === "string" && order.category.trim() ? order.category.trim() : "Lainnya";
+    if (status === "completed") completedCount += 1;
+    else if (status === "paid") paidCount += 1;
+    else if (status === "cancelled") cancelledCount += 1;
+    else pendingCount += 1;
+    const isCountedRevenue = validRevenueStatuses.has(status);
+    if (isCountedRevenue) {
+      totalRevenue += amount;
+    }
+    const existingMonth = monthlyMap.get(monthKey);
+    const [, mm] = monthKey.split("-");
+    const label = `${MONTH_LABELS_ID[mm] || mm}`;
+    if (existingMonth) {
+      existingMonth.orders += 1;
+      if (isCountedRevenue) existingMonth.revenue += amount;
+    } else {
+      monthlyMap.set(monthKey, {
+        monthKey,
+        label,
+        revenue: isCountedRevenue ? amount : 0,
+        orders: 1,
+        target: 0
+      });
+    }
+    if (status !== "cancelled") {
+      const existingCat = categoryMap.get(category);
+      if (existingCat) {
+        existingCat.orders += 1;
+        if (isCountedRevenue) existingCat.revenue += amount;
+      } else {
+        categoryMap.set(category, {
+          category,
+          revenue: isCountedRevenue ? amount : 0,
+          orders: 1
+        });
+      }
+    }
+  }
+  const monthlySeries = Array.from(monthlyMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey)).map((m, idx, arr) => {
+    const avgRev = arr.reduce((acc, item) => acc + item.revenue, 0) / Math.max(1, arr.length);
+    return {
+      ...m,
+      target: Math.max(5e6, Math.round(avgRev * (1 + idx * 0.04) / 5e5) * 5e5)
+    };
+  });
+  const lastRev = monthlySeries.length >= 1 ? monthlySeries[monthlySeries.length - 1].revenue : 0;
+  const prevRev = monthlySeries.length >= 2 ? monthlySeries[monthlySeries.length - 2].revenue : 0;
+  const growthPercent = prevRev > 0 ? Math.round((lastRev - prevRev) / prevRev * 1e3) / 10 : lastRev > 0 ? 100 : 0;
+  const revenueOrdersCount = completedCount + paidCount;
+  const averageOrderValue = revenueOrdersCount > 0 ? Math.round(totalRevenue / revenueOrdersCount) : 0;
+  const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => b.revenue - a.revenue);
+  const statusBreakdown = [
+    { name: "Selesai", value: completedCount, color: "#1D4ED8" },
+    { name: "Dibayar", value: paidCount, color: "#EAB308" },
+    { name: "Menunggu", value: pendingCount, color: "#B91C1C" },
+    { name: "Dibatalkan", value: cancelledCount, color: "#94A3B8" }
+  ].filter((item) => item.value > 0);
+  res.json({
+    totalRevenue,
+    totalOrders: orders.length,
+    completedCount,
+    paidCount,
+    pendingCount,
+    cancelledCount,
+    averageOrderValue,
+    growthPercent,
+    monthlySeries,
+    categoryBreakdown,
+    statusBreakdown
+  });
+});
+app.post("/api/export/sales-csv", (req, res) => {
+  const orders = Array.isArray(req.body?.orders) ? req.body.orders.slice(0, 2e3) : [];
+  const headers = ["Kode Pesanan", "Pelanggan", "Produk", "Kategori", "Jumlah", "Total (IDR)", "Periode", "Status"];
+  const lines = [headers.map(sanitizeCsvCell).join(",")];
+  for (const o of orders) {
+    lines.push(
+      [
+        o.orderCode,
+        o.customerName,
+        o.productTitle,
+        o.category,
+        o.quantity,
+        o.totalAmount,
+        o.monthKey,
+        o.status
+      ].map(sanitizeCsvCell).join(",")
+    );
+  }
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="laporan-penjualan-radena-digital.csv"');
+  res.send("\uFEFF" + lines.join("\n"));
+});
+app.post("/api/export/customers-csv", (req, res) => {
+  const customers = Array.isArray(req.body?.customers) ? req.body.customers.slice(0, 2e3) : [];
+  const headers = ["Nama", "Email", "Telepon", "Perusahaan", "Segmen", "Status", "Jumlah Pesanan", "Total Belanja (IDR)", "Transaksi Terakhir"];
+  const lines = [headers.map(sanitizeCsvCell).join(",")];
+  for (const c of customers) {
+    lines.push(
+      [
+        c.displayName,
+        c.email,
+        c.phone || "-",
+        c.company || "-",
+        c.segment || "Reguler",
+        c.status || "active",
+        c.orderCount ?? 0,
+        c.totalSpent ?? 0,
+        c.lastOrderMonth || "-"
+      ].map(sanitizeCsvCell).join(",")
+    );
+  }
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="daftar-pelanggan-radena-digital.csv"');
+  res.send("\uFEFF" + lines.join("\n"));
+});
+app.post("/api/export/inquiries-csv", (req, res) => {
+  const inquiries = Array.isArray(req.body?.inquiries) ? req.body.inquiries.slice(0, 2e3) : [];
+  const headers = ["Tanggal", "Nama", "No. WhatsApp", "Email", "Topik", "Pertanyaan", "Status", "Catatan Admin"];
+  const lines = [headers.map(sanitizeCsvCell).join(",")];
+  for (const item of inquiries) {
+    const legacy = (item.contact || "").trim();
+    const whatsapp = (item.whatsapp || "").trim() || (legacy && !legacy.includes("@") ? legacy : "");
+    const email = (item.email || "").trim() || (legacy && legacy.includes("@") ? legacy : "");
+    lines.push(
+      [
+        item.createdAtLabel || "-",
+        item.name,
+        whatsapp || "-",
+        email || "-",
+        item.topic,
+        item.message,
+        item.status || "new",
+        item.adminNote || "-"
+      ].map(sanitizeCsvCell).join(",")
+    );
+  }
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="pesan-masuk-radena-digital.csv"');
+  res.send("\uFEFF" + lines.join("\n"));
+});
+var ADMIN_EMAIL = "radena.digital@gmail.com";
+var FIREBASE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var cachedCerts = null;
+var cachedProjectId = null;
+function getFirebaseProjectId() {
+  if (cachedProjectId) return cachedProjectId;
+  const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+  const raw = fs.readFileSync(cfgPath, "utf8");
+  const cfg = JSON.parse(raw);
+  if (!cfg.projectId) throw new Error("Missing Firebase projectId in firebase-applet-config.json");
+  cachedProjectId = cfg.projectId;
+  return cachedProjectId;
+}
+async function getGoogleSecureTokenCerts() {
+  const now = Date.now();
+  if (cachedCerts && cachedCerts.expiresAt > now) {
+    return cachedCerts.map;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL);
+  if (!resp.ok) throw new Error("Failed to fetch Firebase public certificates.");
+  const map = await resp.json();
+  const cc = resp.headers.get("cache-control") || "";
+  const maxAgeMatch = /max-age=(\d+)/.exec(cc);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1e3 : 36e5;
+  cachedCerts = { map, expiresAt: now + Math.max(6e4, ttlMs) };
+  return map;
+}
+function base64UrlDecode(segment) {
+  const padLen = (4 - segment.length % 4) % 4;
+  const b64 = segment.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(padLen);
+  return Buffer.from(b64, "base64");
+}
+async function verifyFirebaseIdToken(idToken) {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) throw new Error("Malformed token");
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(base64UrlDecode(headerB64).toString("utf8"));
+  if (header.alg !== "RS256" || !header.kid) throw new Error("Invalid token algorithm or key ID");
+  const certs = await getGoogleSecureTokenCerts();
+  const cert = certs[header.kid];
+  if (!cert) throw new Error("Unknown signing key");
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const validSig = verifier.verify(cert, base64UrlDecode(sigB64));
+  if (!validSig) throw new Error("Invalid token signature");
+  const payload = JSON.parse(base64UrlDecode(payloadB64).toString("utf8"));
+  const projectId = getFirebaseProjectId();
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (payload.aud !== projectId) throw new Error("Invalid token audience");
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new Error("Invalid token issuer");
+  if (!payload.sub || typeof payload.exp !== "number" || payload.exp <= nowSec) {
+    throw new Error("Token expired or missing subject");
+  }
+  return payload;
+}
+app.post("/api/admin/priority2-catalog", async (req, res) => {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) {
+    res.status(401).json({ error: "Token autentikasi Admin diperlukan." });
+    return;
+  }
+  let decoded;
+  try {
+    decoded = await verifyFirebaseIdToken(token);
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : "Token tidak valid." });
+    return;
+  }
+  if (!decoded.email_verified || decoded.email !== ADMIN_EMAIL) {
+    res.status(403).json({ error: "Akses ditolak. Fitur impor hanya untuk Admin terverifikasi." });
+    return;
+  }
+  try {
+    const dataPath = path.resolve(__dirname, "data", "priority2-catalog.json");
+    if (!fs.existsSync(dataPath)) {
+      res.status(404).json({ error: "File katalog impor belum tersedia di server." });
+      return;
+    }
+    const raw = fs.readFileSync(dataPath, "utf8");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(JSON.parse(raw));
+  } catch {
+    res.status(500).json({ error: "Gagal membaca data katalog impor." });
+  }
+});
+app.post("/api/member/aset-digital-plus", async (req, res) => {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) {
+    res.status(401).json({ error: "Silakan masuk dengan akun Google untuk membuka Aset Digital Plus." });
+    return;
+  }
+  let decoded;
+  try {
+    decoded = await verifyFirebaseIdToken(token);
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : "Sesi autentikasi tidak valid." });
+    return;
+  }
+  if (!decoded.sub) {
+    res.status(401).json({ error: "Identitas akun tidak ditemukan." });
+    return;
+  }
+  try {
+    const dataPath = path.resolve(__dirname, "data", "aset-digital-plus.json");
+    if (!fs.existsSync(dataPath)) {
+      res.status(404).json({ error: "Katalog Aset Digital Plus belum tersedia di server." });
+      return;
+    }
+    const raw = fs.readFileSync(dataPath, "utf8");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(JSON.parse(raw));
+  } catch {
+    res.status(500).json({ error: "Gagal memuat data Aset Digital Plus." });
+  }
+});
+async function startServer() {
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa"
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, "dist");
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Radena Digital server running at http://localhost:${PORT}`);
+  });
+}
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});
