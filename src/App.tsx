@@ -1,0 +1,1610 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { CheckCircle2, X } from 'lucide-react';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+} from './lib/firebase';
+import {
+  DEFAULT_SITE_SETTINGS,
+  DEMO_ORDERS_SEED,
+  PREVIEW_ARTICLES,
+  PREVIEW_PRODUCTS,
+} from './lib/seedData';
+import { extractErrorMessage, formatDateID, normalizeWhatsAppNumber, slugifyClient } from './lib/formatters';
+import type {
+  AnalyticsSummary,
+  AppView,
+  Article,
+  CartItem,
+  Coupon,
+  ExtraBonus,
+  Inquiry,
+  InquiryStatus,
+  Order,
+  OrderStatus,
+  Product,
+  ProductAccess,
+  SiteSettings,
+  UserProfile,
+  UserRole,
+} from './types/cms';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { Navbar } from './components/storefront/Navbar';
+import { StorefrontView } from './components/storefront/StorefrontView';
+import { CartDrawer, type AppliedCoupon } from './components/storefront/CartDrawer';
+import { ProductDetailModal } from './components/storefront/ProductDetailModal';
+import { ArticleReaderModal } from './components/storefront/ArticleReaderModal';
+import { FloatingWhatsAppButton } from './components/storefront/FloatingWhatsAppButton';
+import { AdminDashboard } from './components/admin/AdminDashboard';
+import type { ProductFormInput } from './components/admin/ProductCmsPanel';
+import type { ArticleFormInput } from './components/admin/ArticleCmsPanel';
+import type { CouponFormInput } from './components/admin/CouponsPanel';
+import type { ExtraBonusFormInput } from './components/admin/ExtraBonusPanel';
+import type { CustomerFormInput, CustomerSummaryRow } from './components/admin/UsersPanel';
+
+function makeDocId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function makeOrderCode(): string {
+  const yr = new Date().getFullYear();
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `RDN-${yr}-${rand}`;
+}
+
+export function RadenaApp() {
+  const [currentView, setCurrentView] = useState<AppView>(() => {
+    if (typeof window === 'undefined') return 'home';
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/disclaimer') return 'disclaimer';
+    if (path === '/faq' || path === '/bantuan') return 'faq';
+    if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
+    if (path === '/bank-hook' || path === '/pustaka-prompt') return 'tools';
+    return 'home';
+  });
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<UserRole>('member');
+  const [isAdminSentinel, setIsAdminSentinel] = useState(false);
+
+  const [publicProducts, setPublicProducts] = useState<Product[]>([]);
+  const [publicArticles, setPublicArticles] = useState<Article[]>([]);
+  const [adminProducts, setAdminProducts] = useState<Product[]>([]);
+  const [productAccessMap, setProductAccessMap] = useState<Record<string, ProductAccess>>({});
+  const [adminArticles, setAdminArticles] = useState<Article[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [bonuses, setBonuses] = useState<ExtraBonus[]>([]);
+  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
+
+  const notify = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ text, tone });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 4000);
+  }, []);
+
+  const isBootstrappedAdmin = Boolean(
+    user?.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL
+  );
+  const isAdmin = isBootstrappedAdmin || isAdminSentinel || userRole === 'admin';
+  const canEditCms = isAdmin || userRole === 'editor';
+
+  // Load public content (products, articles, site settings)
+  const fetchPublicData = useCallback(async () => {
+    try {
+      const prodSnap = await getDocs(
+        query(collection(db, 'products'), where('status', '==', 'published'), limit(50))
+      );
+      setPublicProducts(prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+    } catch (err) {
+      console.warn('Public products read skipped:', err);
+    }
+
+    try {
+      const artSnap = await getDocs(
+        query(collection(db, 'articles'), where('status', '==', 'published'), limit(50))
+      );
+      setPublicArticles(artSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Article, 'id'>) })));
+    } catch (err) {
+      console.warn('Public articles read skipped:', err);
+    }
+
+    try {
+      const settingsSnap = await getDoc(doc(db, 'siteSettings', 'main'));
+      if (settingsSnap.exists()) {
+        const data = settingsSnap.data() as SiteSettings;
+        setSettings({
+          ...DEFAULT_SITE_SETTINGS,
+          ...data,
+          whatsappNumber: data.whatsappNumber?.trim() || DEFAULT_SITE_SETTINGS.whatsappNumber,
+        });
+      }
+    } catch (err) {
+      console.warn('Public settings read skipped:', err);
+    }
+  }, []);
+
+  // Load privileged admin/editor data
+  const fetchAdminData = useCallback(
+    async (activeUser: User, roleIsAdmin: boolean, roleCanEdit: boolean) => {
+      if (roleCanEdit) {
+        try {
+          const pSnap = await getDocs(query(collection(db, 'products'), limit(100)));
+          setAdminProducts(pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+        } catch (err) {
+          console.warn('Admin products load error:', err);
+        }
+
+        try {
+          const accessSnap = await getDocs(query(collection(db, 'productAccess'), limit(100)));
+          const nextMap: Record<string, ProductAccess> = {};
+          accessSnap.docs.forEach((d) => {
+            nextMap[d.id] = { id: d.id, ...(d.data() as Omit<ProductAccess, 'id'>) };
+          });
+          setProductAccessMap(nextMap);
+        } catch (err) {
+          console.warn('Product access load skipped:', err);
+        }
+
+        try {
+          const aSnap = await getDocs(query(collection(db, 'articles'), limit(100)));
+          setAdminArticles(aSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Article, 'id'>) })));
+        } catch (err) {
+          console.warn('Admin articles load error:', err);
+        }
+      }
+
+      if (roleIsAdmin) {
+        try {
+          const oSnap = await getDocs(query(collection(db, 'orders'), limit(200)));
+          const list = oSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }));
+          list.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+          setOrders(list);
+        } catch (err) {
+          console.warn('Admin orders load error:', err);
+        }
+
+        try {
+          const uSnap = await getDocs(query(collection(db, 'users'), limit(100)));
+          setUsersList(uSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserProfile, 'id'>) })));
+        } catch (err) {
+          console.warn('Admin users load error:', err);
+        }
+
+        try {
+          const cSnap = await getDocs(query(collection(db, 'coupons'), limit(100)));
+          setCoupons(cSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coupon, 'id'>) })));
+        } catch (err) {
+          console.warn('Admin coupons load error:', err);
+        }
+
+        try {
+          const iSnap = await getDocs(query(collection(db, 'inquiries'), limit(200)));
+          const list = iSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Inquiry, 'id'>) }));
+          list.sort((a, b) => {
+            const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? a.createdAt.toMillis() : 0;
+            const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? b.createdAt.toMillis() : 0;
+            return tb - ta;
+          });
+          setInquiries(list);
+        } catch (err) {
+          console.warn('Admin inquiries load error:', err);
+        }
+
+        try {
+          const bSnap = await getDocs(query(collection(db, 'bonuses'), limit(100)));
+          const list = bSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExtraBonus, 'id'>) }));
+          list.sort((a, b) => {
+            const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? a.createdAt.toMillis() : 0;
+            const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? b.createdAt.toMillis() : 0;
+            return tb - ta;
+          });
+          setBonuses(list);
+        } catch (err) {
+          console.warn('Admin bonuses load error:', err);
+        }
+      } else {
+        // Non-admin only queries their own orders and active bonuses
+        try {
+          const ownOrdersSnap = await getDocs(
+            query(collection(db, 'orders'), where('buyerUid', '==', activeUser.uid), limit(50))
+          );
+          setOrders(ownOrdersSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) })));
+        } catch (err) {
+          console.warn('User orders load skipped:', err);
+        }
+
+        try {
+          const activeBonusSnap = await getDocs(
+            query(collection(db, 'bonuses'), where('status', '==', 'active'), limit(100))
+          );
+          const list = activeBonusSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExtraBonus, 'id'>) }));
+          list.sort((a, b) => {
+            const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? a.createdAt.toMillis() : 0;
+            const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? b.createdAt.toMillis() : 0;
+            return tb - ta;
+          });
+          setBonuses(list);
+        } catch (err) {
+          console.warn('User bonuses load skipped:', err);
+        }
+      }
+    },
+    []
+  );
+
+  // Sync Firebase auth & user profile
+  useEffect(() => {
+    void fetchPublicData();
+
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      if (!nextUser) {
+        setUserRole('member');
+        setIsAdminSentinel(false);
+        setAdminProducts([]);
+        setProductAccessMap({});
+        setAdminArticles([]);
+        setCoupons([]);
+        setBonuses([]);
+        setInquiries([]);
+        setOrders([]);
+        setUsersList([]);
+        setAuthReady(true);
+        return;
+      }
+
+      const bootstrapped = Boolean(
+        nextUser.emailVerified && nextUser.email === BOOTSTRAPPED_ADMIN_EMAIL
+      );
+      let sentinelExists = false;
+      let resolvedRole: UserRole = bootstrapped ? 'admin' : 'member';
+
+      try {
+        const sentinelSnap = await getDoc(doc(db, 'admins', nextUser.uid));
+        sentinelExists = sentinelSnap.exists();
+        if (sentinelExists) resolvedRole = 'admin';
+      } catch {
+        // Sentinel check optional
+      }
+
+      try {
+        const profileRef = doc(db, 'users', nextUser.uid);
+        const profileSnap = await getDoc(profileRef);
+        if (profileSnap.exists()) {
+          const data = profileSnap.data() as UserProfile;
+          if (!bootstrapped && !sentinelExists) {
+            resolvedRole = data.role;
+          }
+        } else if (nextUser.email && nextUser.emailVerified) {
+          await setDoc(profileRef, {
+            displayName: (nextUser.displayName || nextUser.email.split('@')[0]).slice(0, 100),
+            email: nextUser.email.slice(0, 160),
+            role: bootstrapped ? 'admin' : 'member',
+            status: 'active',
+            photoUrl: nextUser.photoURL?.startsWith('https://') ? nextUser.photoURL : '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        console.warn('Profile sync error:', err);
+      }
+
+      setIsAdminSentinel(sentinelExists);
+      setUserRole(resolvedRole);
+      setAuthReady(true);
+      await fetchAdminData(nextUser, bootstrapped || sentinelExists || resolvedRole === 'admin', bootstrapped || sentinelExists || resolvedRole === 'admin' || resolvedRole === 'editor');
+    });
+
+    return () => unsub();
+  }, [fetchAdminData, fetchPublicData]);
+
+  // Call Node.js server API to compute sales statistics whenever orders update
+  useEffect(() => {
+    let active = true;
+    const computeAnalytics = async () => {
+      setAnalyticsLoading(true);
+      try {
+        const resp = await fetch('/api/analytics/summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orders: orders.map((o) => ({
+              orderCode: o.orderCode,
+              category: o.category,
+              totalAmount: o.totalAmount,
+              monthKey: o.monthKey,
+              status: o.status,
+            })),
+          }),
+        });
+        if (resp.ok && active) {
+          const json = (await resp.json()) as AnalyticsSummary;
+          setAnalytics(json);
+        }
+      } catch (err) {
+        console.warn('Analytics API error:', err);
+      } finally {
+        if (active) setAnalyticsLoading(false);
+      }
+    };
+    void computeAnalytics();
+    return () => {
+      active = false;
+    };
+  }, [orders]);
+
+  // Public display data falls back to curated preview only when Firestore has no published entries yet
+  const displayProducts = useMemo(
+    () => (publicProducts.length > 0 ? publicProducts : PREVIEW_PRODUCTS),
+    [publicProducts]
+  );
+  const displayArticles = useMemo(
+    () => (publicArticles.length > 0 ? publicArticles : PREVIEW_ARTICLES),
+    [publicArticles]
+  );
+  const isPreviewData = publicProducts.length === 0 && publicArticles.length === 0;
+
+  // Auth actions
+  const handleSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      notify('Berhasil masuk ke akun Google.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal masuk dengan Google.'), 'error');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setCurrentView('home');
+    notify('Anda telah keluar dari Dashboard.');
+  };
+
+  // Cart & Checkout
+  const handleAddToCart = (product: Product, qty: number) => {
+    setCart((prev) => {
+      const idx = prev.findIndex((i) => i.product.id === product.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], quantity: Math.min(product.stock, next[idx].quantity + qty) };
+        return next;
+      }
+      return [...prev, { product, quantity: qty }];
+    });
+    setCartOpen(true);
+  };
+
+  const handleUpdateCartQty = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.product.id === productId
+            ? { ...item, quantity: Math.min(item.product.stock, item.quantity + delta) }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (productId: string) => {
+    setCart((prev) => prev.filter((i) => i.product.id !== productId));
+  };
+
+  const handleCheckout = async (
+    customerName: string,
+    customerEmail: string,
+    customerPhone: string,
+    appliedCoupon?: AppliedCoupon | null
+  ): Promise<string | null> => {
+    if (!user) return null;
+
+    // Validate through Node.js API first
+    const valResp = await fetch('/api/orders/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: cart.map((c) => ({
+          productId: c.product.id,
+          quantity: c.quantity,
+          unitPrice: c.product.price,
+        })),
+      }),
+    });
+
+    if (!valResp.ok) {
+      const errBody = (await valResp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || 'Validasi keranjang gagal.');
+    }
+
+    const validated = (await valResp.json()) as { monthKey: string };
+    const code = makeOrderCode();
+    const cleanPhone = customerPhone.trim().slice(0, 30);
+
+    try {
+      const batch = writeBatch(db);
+      let totalAppliedDiscount = 0;
+
+      for (let i = 0; i < cart.length; i += 1) {
+        const item = cart[i];
+        const lineSubtotal = Math.round(item.product.price * item.quantity);
+        const rawItemDiscount = appliedCoupon?.itemDiscounts?.[item.product.id] ?? 0;
+        const itemDiscount = Math.min(lineSubtotal, Math.max(0, Math.round(rawItemDiscount)));
+        const itemTotal = lineSubtotal - itemDiscount;
+        totalAppliedDiscount += itemDiscount;
+
+        const orderId = makeDocId('ord');
+        const orderRef = doc(db, 'orders', orderId);
+        const orderCode = cart.length === 1 ? code : `${code}-${i + 1}`;
+        batch.set(orderRef, {
+          orderCode,
+          buyerUid: user.uid,
+          customerName: customerName.slice(0, 100),
+          customerEmail: customerEmail.slice(0, 160),
+          ...(cleanPhone ? { customerPhone: cleanPhone } : {}),
+          productId: item.product.id,
+          productTitle: item.product.title.slice(0, 140),
+          category: item.product.category.slice(0, 60),
+          quantity: item.quantity,
+          unitPrice: item.product.price,
+          ...(itemDiscount > 0 && appliedCoupon
+            ? { discountAmount: itemDiscount, couponCode: appliedCoupon.code.slice(0, 30) }
+            : {}),
+          totalAmount: itemTotal,
+          monthKey: validated.monthKey,
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (appliedCoupon && totalAppliedDiscount > 0) {
+        const couponCode = appliedCoupon.code.trim().toUpperCase();
+        batch.update(doc(db, 'coupons', couponCode), {
+          usedCount: increment(1),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      setCart([]);
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`Pesanan ${code} berhasil dicatat.`);
+      return code;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'orders');
+    }
+  };
+
+  // One-click Demo Data Seed (explicit admin action, <= 10 writes per collection)
+  const handleSeedDemoData = async () => {
+    if (!user || !isAdmin) return;
+    setSeeding(true);
+    try {
+      const batch = writeBatch(db);
+
+      const prodIds = [
+        'seed-prod-brand',
+        'seed-prod-revamp',
+        'seed-prod-ui',
+        'seed-prod-tools-label',
+        'seed-prod-analytics',
+        'seed-prod-umkm',
+      ];
+      PREVIEW_PRODUCTS.forEach((p, idx) => {
+        batch.set(doc(db, 'products', prodIds[idx] || `seed-prod-${idx + 1}`), {
+          title: p.title,
+          slug: p.slug,
+          category: p.category,
+          price: p.price,
+          comparePrice: p.comparePrice ?? 0,
+          stock: p.stock,
+          shortDesc: p.shortDesc,
+          description: p.description,
+          imageUrl: p.imageUrl,
+          featured: p.featured,
+          status: p.status,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      const artIds = ['seed-art-cms', 'seed-art-velvet', 'seed-art-sales'];
+      PREVIEW_ARTICLES.forEach((a, idx) => {
+        batch.set(doc(db, 'articles', artIds[idx]), {
+          title: a.title,
+          slug: a.slug,
+          category: a.category,
+          excerpt: a.excerpt,
+          content: a.content,
+          imageUrl: a.imageUrl,
+          authorName: a.authorName,
+          readTimeMinutes: a.readTimeMinutes,
+          featured: a.featured,
+          status: a.status,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      DEMO_ORDERS_SEED.forEach((o, idx) => {
+        batch.set(doc(db, 'orders', `seed-order-${idx + 1}`), {
+          ...o,
+          buyerUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      batch.set(doc(db, 'siteSettings', 'main'), {
+        ...DEFAULT_SITE_SETTINGS,
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify('Data awal produk, artikel, dan statistik penjualan berhasil dimuat.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal memuat data awal.'), 'error');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  // CSV Export via Node.js API
+  const handleExportCsv = async () => {
+    try {
+      const resp = await fetch('/api/export/sales-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orders }),
+      });
+      if (!resp.ok) throw new Error('Ekspor CSV gagal.');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'laporan-penjualan-radena-digital.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Laporan CSV berhasil diunduh.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengekspor CSV.'), 'error');
+    }
+  };
+
+  // Product CMS CRUD (+ protected productAccess document)
+  const handleSaveProduct = async (data: ProductFormInput, existingId?: string) => {
+    if (!user) return;
+    const cleanAccessUrl = (data.accessUrl || '').trim();
+    const cleanAccessNote = (data.accessNote || '').trim();
+    const hasAccessLink = cleanAccessUrl.length > 0;
+
+    const payload = {
+      title: data.title,
+      slug: slugifyClient(data.slug || data.title),
+      category: data.category.trim(),
+      price: Number(data.price),
+      ...(data.comparePrice !== undefined ? { comparePrice: Number(data.comparePrice) } : {}),
+      stock: Number(data.stock),
+      shortDesc: data.shortDesc.trim(),
+      description: data.description.trim(),
+      imageUrl: data.imageUrl.trim(),
+      featured: data.featured,
+      hasAccessLink,
+      status: data.status,
+      updatedAt: serverTimestamp(),
+    };
+
+    const targetId = existingId || makeDocId('prod');
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'products', targetId), payload);
+      } else {
+        await setDoc(doc(db, 'products', targetId), {
+          ...payload,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (hasAccessLink || cleanAccessNote) {
+        await setDoc(doc(db, 'productAccess', targetId), {
+          accessUrl: cleanAccessUrl,
+          accessNote: cleanAccessNote,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (existingId && productAccessMap[existingId]) {
+        await deleteDoc(doc(db, 'productAccess', targetId));
+      }
+
+      notify(existingId ? 'Produk berhasil diperbarui.' : 'Produk baru berhasil ditambahkan.');
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+    } catch (err) {
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'products');
+    }
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'products', id));
+      if (productAccessMap[id]) {
+        await deleteDoc(doc(db, 'productAccess', id));
+      }
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify('Produk berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus produk.'), 'error');
+    }
+  };
+
+  const handleToggleProductStatus = async (p: Product) => {
+    if (!user) return;
+    const nextStatus = p.status === 'published' ? 'draft' : 'published';
+    try {
+      await updateDoc(doc(db, 'products', p.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify(`Status produk diubah ke ${nextStatus === 'published' ? 'Terbit' : 'Draf'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  // Article CMS CRUD
+  const handleSaveArticle = async (data: ArticleFormInput, existingId?: string) => {
+    if (!user) return;
+    const payload = {
+      title: data.title,
+      slug: slugifyClient(data.slug || data.title),
+      category: data.category.trim(),
+      excerpt: data.excerpt.trim(),
+      content: data.content.trim(),
+      imageUrl: data.imageUrl.trim(),
+      authorName: data.authorName.trim(),
+      readTimeMinutes: data.readTimeMinutes,
+      featured: data.featured,
+      status: data.status,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'articles', existingId), payload);
+        notify('Artikel berhasil diperbarui.');
+      } else {
+        const id = makeDocId('art');
+        await setDoc(doc(db, 'articles', id), {
+          ...payload,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+        });
+        notify('Artikel baru berhasil diterbitkan ke CMS.');
+      }
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+    } catch (err) {
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'articles');
+    }
+  };
+
+  const handleDeleteArticle = async (id: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'articles', id));
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify('Artikel berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus artikel.'), 'error');
+    }
+  };
+
+  const handleToggleArticleStatus = async (a: Article) => {
+    if (!user) return;
+    const nextStatus = a.status === 'published' ? 'draft' : 'published';
+    try {
+      await updateDoc(doc(db, 'articles', a.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify(`Status artikel diubah ke ${nextStatus === 'published' ? 'Terbit' : 'Draf'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  // Coupon CRUD (Admin only, code as uppercase document ID)
+  const handleSaveCoupon = async (data: CouponFormInput, existingId?: string) => {
+    if (!user || !isAdmin) return;
+    const targetCode = (existingId || data.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'coupons', targetCode), {
+          title: data.title,
+          discountType: data.discountType,
+          discountValue: data.discountValue,
+          targetCategory: data.targetCategory,
+          minPurchase: data.minPurchase,
+          maxUses: data.maxUses,
+          status: data.status,
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Kupon ${targetCode} berhasil diperbarui.`);
+      } else {
+        const existingSnap = await getDoc(doc(db, 'coupons', targetCode));
+        if (existingSnap.exists()) {
+          throw new Error(`Kode kupon ${targetCode} sudah terdaftar. Gunakan kode lain.`);
+        }
+        await setDoc(doc(db, 'coupons', targetCode), {
+          code: targetCode,
+          title: data.title,
+          discountType: data.discountType,
+          discountValue: data.discountValue,
+          targetCategory: data.targetCategory,
+          minPurchase: data.minPurchase,
+          maxUses: data.maxUses,
+          usedCount: 0,
+          status: data.status,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        notify(`Kupon ${targetCode} berhasil ditambahkan.`);
+      }
+      await fetchAdminData(user, isAdmin, canEditCms);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('sudah terdaftar')) {
+        throw err;
+      }
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'coupons');
+    }
+  };
+
+  const handleToggleCouponStatus = async (coupon: Coupon) => {
+    if (!user || !isAdmin) return;
+    const nextStatus = coupon.status === 'active' ? 'inactive' : 'active';
+    try {
+      await updateDoc(doc(db, 'coupons', coupon.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`Kupon ${coupon.code} diubah menjadi ${nextStatus === 'active' ? 'Aktif' : 'Nonaktif'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleDeleteCoupon = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'coupons', id));
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Kupon promo berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus kupon.'), 'error');
+    }
+  };
+
+  // Extra Bonus CRUD (Admin only)
+  const handleSaveBonus = async (data: ExtraBonusFormInput, existingId?: string) => {
+    if (!user || !isAdmin) return;
+    const payload = {
+      title: data.title.trim().slice(0, 120),
+      category: data.category.trim().slice(0, 50),
+      description: data.description.trim().slice(0, 400),
+      accessUrl: data.accessUrl.trim().slice(0, 500),
+      accessNote: data.accessNote.trim().slice(0, 240),
+      audience: data.audience,
+      status: data.status,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'bonuses', existingId), payload);
+        notify('Extra Bonus berhasil diperbarui.');
+      } else {
+        const id = makeDocId('bns');
+        await setDoc(doc(db, 'bonuses', id), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        notify('Extra Bonus baru berhasil ditambahkan.');
+      }
+      await fetchAdminData(user, isAdmin, canEditCms);
+    } catch (err) {
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'bonuses');
+    }
+  };
+
+  const handleToggleBonusStatus = async (bonus: ExtraBonus) => {
+    if (!user || !isAdmin) return;
+    const nextStatus = bonus.status === 'active' ? 'inactive' : 'active';
+    try {
+      await updateDoc(doc(db, 'bonuses', bonus.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`Extra Bonus "${bonus.title}" diubah ke ${nextStatus === 'active' ? 'Aktif' : 'Nonaktif'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengubah status bonus.'), 'error');
+    }
+  };
+
+  const handleDeleteBonus = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'bonuses', id));
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Extra Bonus berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus Extra Bonus.'), 'error');
+    }
+  };
+
+  const handleSeedSampleBonuses = async () => {
+    if (!user || !isAdmin) return;
+    try {
+      const batch = writeBatch(db);
+      const samples = [
+        {
+          id: 'seed-bonus-keuangan',
+          title: 'Template Pelacak Keuangan Bulanan',
+          category: 'Template',
+          description:
+            'Spreadsheet praktis untuk mencatat pemasukan, pengeluaran, dan target tabungan bulanan bagi freelancer maupun pemilik UMKM.',
+          accessUrl: 'https://docs.google.com/spreadsheets/',
+          accessNote: 'Contoh tautan — ganti melalui tombol Edit dengan tautan salinan Google Sheets Anda.',
+          audience: 'buyers' as const,
+          status: 'active' as const,
+        },
+        {
+          id: 'seed-bonus-checklist',
+          title: 'Checklist Audit Landing Page UMKM',
+          category: 'Checklist',
+          description:
+            'Panduan singkat 12 poin untuk memastikan headline, bukti sosial, harga, dan tombol WhatsApp halaman jualan lebih siap konversi.',
+          accessUrl: 'https://mesindigital.web.id/pustaka-prompt',
+          accessNote: 'Terbuka untuk semua member terdaftar. Anda dapat mengganti tautan kapan saja lewat menu Edit.',
+          audience: 'all' as const,
+          status: 'active' as const,
+        },
+        {
+          id: 'seed-bonus-komunitas',
+          title: 'Akses Grup Komunitas & Update Materi',
+          category: 'Akses Grup',
+          description:
+            'Ruang diskusi pembeli Radena Digital untuk mendapatkan informasi pembaruan template, studi kasus baru, dan tanya jawab.',
+          accessUrl: 'https://chat.whatsapp.com/',
+          accessNote: 'Contoh tautan — ganti melalui tombol Edit dengan tautan undangan grup resmi Anda.',
+          audience: 'buyers' as const,
+          status: 'active' as const,
+        },
+      ];
+
+      samples.forEach((s) => {
+        batch.set(doc(db, 'bonuses', s.id), {
+          title: s.title,
+          category: s.category,
+          description: s.description,
+          accessUrl: s.accessUrl,
+          accessNote: s.accessNote,
+          audience: s.audience,
+          status: s.status,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      await batch.commit();
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('3 contoh Extra Bonus berhasil ditambahkan.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal memuat contoh Extra Bonus.'), 'error');
+    }
+  };
+
+  // Secure Priority 2 import helpers (fetches strictly via verified Admin Bearer ID Token)
+  const fetchPriority2Payload = async () => {
+    if (!user || !isAdmin) throw new Error('Fitur impor hanya untuk Admin terverifikasi.');
+    const token = await user.getIdToken();
+    const resp = await fetch('/api/admin/priority2-catalog', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!resp.ok) {
+      const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || 'Gagal mengambil paket katalog impor dari server.');
+    }
+    return (await resp.json()) as {
+      products: Array<{
+        id: string;
+        title: string;
+        slug: string;
+        category: string;
+        price: number;
+        comparePrice: number;
+        stock: number;
+        shortDesc: string;
+        description: string;
+        imageUrl: string;
+        featured: boolean;
+        status: 'draft';
+        accessUrl: string;
+        accessNote: string;
+      }>;
+      bonuses: Array<{
+        id: string;
+        title: string;
+        category: string;
+        description: string;
+        accessUrl: string;
+        accessNote: string;
+        audience: 'buyers';
+        status: 'active';
+      }>;
+    };
+  };
+
+  const handleImportFlagshipCatalog = async () => {
+    if (!user || !isAdmin) return;
+    try {
+      const data = await fetchPriority2Payload();
+      const existingIds = new Set(adminProducts.map((p) => p.id));
+      const toImport = data.products.filter((p) => !existingIds.has(p.id));
+      if (toImport.length === 0) {
+        notify('Seluruh 27 produk unggulan sudah pernah diimpor.');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      for (const item of toImport) {
+        const hasAccess = Boolean(item.accessUrl && item.accessUrl.startsWith('https://'));
+        batch.set(doc(db, 'products', item.id), {
+          title: item.title,
+          slug: item.slug,
+          category: item.category,
+          price: item.price,
+          comparePrice: item.comparePrice,
+          stock: item.stock,
+          shortDesc: item.shortDesc,
+          description: item.description,
+          imageUrl: item.imageUrl,
+          featured: item.featured,
+          hasAccessLink: hasAccess,
+          status: 'draft',
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (hasAccess) {
+          batch.set(doc(db, 'productAccess', item.id), {
+            accessUrl: item.accessUrl,
+            accessNote: item.accessNote,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      await batch.commit();
+      await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
+      notify(
+        `${toImport.length} produk unggulan berhasil diimpor sebagai Draf lengkap dengan tautan akses terlindungi.`
+      );
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengimpor 27 produk unggulan.'), 'error');
+    }
+  };
+
+  const handleImportEbookBonuses = async () => {
+    if (!user || !isAdmin) return;
+    try {
+      const data = await fetchPriority2Payload();
+      const existingIds = new Set(bonuses.map((b) => b.id));
+      const toImport = data.bonuses.filter((b) => !existingIds.has(b.id));
+      if (toImport.length === 0) {
+        notify('Seluruh 11 eBook Bonus sudah pernah diimpor.');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      for (const b of toImport) {
+        batch.set(doc(db, 'bonuses', b.id), {
+          title: b.title,
+          category: b.category,
+          description: b.description,
+          accessUrl: b.accessUrl,
+          accessNote: b.accessNote,
+          audience: 'buyers',
+          status: 'active',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`${toImport.length} eBook Bonus khusus pembeli berhasil diimpor.`);
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengimpor 11 eBook Bonus.'), 'error');
+    }
+  };
+
+  // User management CRUD
+  const handleUpdateUserRole = async (userId: string, role: UserRole) => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'users', userId), { role, updatedAt: serverTimestamp() });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Peran pengguna berhasil diperbarui.');
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleToggleUserStatus = async (target: UserProfile) => {
+    if (!user || !isAdmin) return;
+    const nextStatus = target.status === 'active' ? 'inactive' : 'active';
+    try {
+      await updateDoc(doc(db, 'users', target.id), { status: nextStatus, updatedAt: serverTimestamp() });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(`Status pengguna diubah menjadi ${nextStatus === 'active' ? 'Aktif' : 'Nonaktif'}.`);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleAddUser = async (displayName: string, email: string, role: UserRole) => {
+    if (!user || !isAdmin) return;
+    try {
+      const id = makeDocId('usr');
+      await setDoc(doc(db, 'users', id), {
+        displayName,
+        email,
+        role,
+        status: 'active',
+        photoUrl: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Pengguna baru berhasil ditambahkan.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'users');
+    }
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'users', userId));
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Pengguna berhasil dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleSaveCustomer = async (data: CustomerFormInput, existingUserId?: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      if (existingUserId) {
+        await updateDoc(doc(db, 'users', existingUserId), {
+          displayName: data.displayName,
+          role: 'customer',
+          phone: data.phone,
+          company: data.company,
+          segment: data.segment,
+          notes: data.notes,
+          updatedAt: serverTimestamp(),
+        });
+        notify('Data pelanggan berhasil diperbarui.');
+      } else {
+        const id = makeDocId('cust');
+        await setDoc(doc(db, 'users', id), {
+          displayName: data.displayName,
+          email: data.email,
+          role: 'customer',
+          status: 'active',
+          photoUrl: '',
+          phone: data.phone,
+          company: data.company,
+          segment: data.segment,
+          notes: data.notes,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        notify('Pelanggan baru berhasil disimpan ke direktori.');
+      }
+      await fetchAdminData(user, isAdmin, canEditCms);
+    } catch (err) {
+      handleFirestoreError(err, existingUserId ? OperationType.UPDATE : OperationType.CREATE, 'users');
+    }
+  };
+
+  const handleExportCustomersCsv = async (rows: CustomerSummaryRow[]) => {
+    try {
+      const resp = await fetch('/api/export/customers-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customers: rows.map((r) => ({
+            displayName: r.displayName,
+            email: r.email,
+            phone: r.phone,
+            company: r.company,
+            segment: r.segment,
+            status: r.status,
+            orderCount: r.orderCount,
+            totalSpent: r.totalSpent,
+            lastOrderMonth: r.lastOrderMonth,
+          })),
+        }),
+      });
+      if (!resp.ok) throw new Error('Ekspor CSV pelanggan gagal.');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'daftar-pelanggan-radena-digital.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Daftar pelanggan CSV berhasil diunduh.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengekspor CSV pelanggan.'), 'error');
+    }
+  };
+
+  // Order management CRUD (auto-sync protected deliveryUrl when paid/completed)
+  const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    if (!user || !isAdmin) return;
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const shouldUnlock = status === 'paid' || status === 'completed';
+    const access = targetOrder ? productAccessMap[targetOrder.productId] : undefined;
+
+    try {
+      const updatePayload: {
+        status: OrderStatus;
+        updatedAt: ReturnType<typeof serverTimestamp>;
+        deliveryUrl?: string;
+        deliveryNote?: string;
+      } = {
+        status,
+        updatedAt: serverTimestamp(),
+      };
+
+      if (shouldUnlock && access?.accessUrl && access.accessUrl.startsWith('https://')) {
+        updatePayload.deliveryUrl = access.accessUrl;
+        updatePayload.deliveryNote = access.accessNote || '';
+      } else if (!shouldUnlock && (targetOrder?.deliveryUrl || targetOrder?.deliveryNote)) {
+        updatePayload.deliveryUrl = '';
+        updatePayload.deliveryNote = '';
+      }
+
+      await updateDoc(doc(db, 'orders', orderId), updatePayload);
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(
+        shouldUnlock && access?.accessUrl
+          ? 'Status diperbarui & tautan akses produk dibuka untuk pembeli.'
+          : 'Status pesanan diperbarui.'
+      );
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleUpdateOrderDelivery = async (
+    orderId: string,
+    deliveryUrl: string,
+    deliveryNote: string
+  ) => {
+    if (!user || !isAdmin) return;
+    const cleanUrl = deliveryUrl.trim().slice(0, 500);
+    const cleanNote = deliveryNote.trim().slice(0, 300);
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        deliveryUrl: cleanUrl,
+        deliveryNote: cleanNote,
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify(
+        cleanUrl
+          ? 'Tautan akses produk berhasil disimpan & aktif untuk pelanggan.'
+          : 'Tautan akses produk dicabut sementara dari pesanan.'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'orders', orderId));
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Pesanan dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleCreateManualOrder = async (payload: {
+    customerName: string;
+    customerEmail: string;
+    customerPhone?: string;
+    productId: string;
+    productTitle: string;
+    category: string;
+    quantity: number;
+    unitPrice: number;
+    monthKey: string;
+    status: OrderStatus;
+  }) => {
+    if (!user || !isAdmin) return;
+    const cleanPhone = (payload.customerPhone || '').trim().slice(0, 30);
+    const shouldUnlock = payload.status === 'paid' || payload.status === 'completed';
+    const access = productAccessMap[payload.productId];
+    try {
+      const id = makeDocId('ord');
+      await setDoc(doc(db, 'orders', id), {
+        orderCode: makeOrderCode(),
+        buyerUid: user.uid,
+        customerName: payload.customerName,
+        customerEmail: payload.customerEmail,
+        ...(cleanPhone ? { customerPhone: cleanPhone } : {}),
+        productId: payload.productId,
+        productTitle: payload.productTitle,
+        category: payload.category,
+        quantity: payload.quantity,
+        unitPrice: payload.unitPrice,
+        totalAmount: payload.quantity * payload.unitPrice,
+        monthKey: payload.monthKey,
+        status: payload.status,
+        ...(shouldUnlock && access?.accessUrl && access.accessUrl.startsWith('https://')
+          ? { deliveryUrl: access.accessUrl, deliveryNote: access.accessNote || '' }
+          : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Transaksi penjualan berhasil dicatat.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'orders');
+    }
+  };
+
+  // Site Settings CMS
+  const handleSaveSettings = async (data: SiteSettings) => {
+    if (!user || !isAdmin) return;
+    const cleanWa = normalizeWhatsAppNumber(data.whatsappNumber);
+    const cleanPayment = (data.paymentInfo || '').trim().slice(0, 800);
+    try {
+      const nextPayload = {
+        heroEyebrow: data.heroEyebrow.trim(),
+        heroTitle: data.heroTitle.trim(),
+        heroSubtitle: data.heroSubtitle.trim(),
+        heroCtaText: data.heroCtaText.trim(),
+        aboutTitle: data.aboutTitle.trim(),
+        aboutBody: data.aboutBody.trim(),
+        contactEmail: data.contactEmail.trim(),
+        whatsappNumber: cleanWa,
+        paymentInfo: cleanPayment,
+      };
+      await setDoc(doc(db, 'siteSettings', 'main'), {
+        ...nextPayload,
+        updatedAt: serverTimestamp(),
+      });
+      setSettings(nextPayload);
+      notify('Pengaturan konten situs berhasil disimpan.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'siteSettings/main');
+    }
+  };
+
+  // Tanya Admin lead inbox handlers
+  const handleSubmitInquiry = async (payload: {
+    name: string;
+    contact: string;
+    topic: string;
+    message: string;
+  }) => {
+    const id = makeDocId('inq');
+    const docData = {
+      name: payload.name.trim().slice(0, 80),
+      ...(payload.contact.trim() ? { contact: payload.contact.trim().slice(0, 100) } : {}),
+      topic: payload.topic.trim().slice(0, 120) || 'Konsultasi Umum',
+      message: payload.message.trim().slice(0, 600),
+      status: 'new' as InquiryStatus,
+      ...(user ? { senderUid: user.uid } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'inquiries', id), docData);
+    if (user && isAdmin) {
+      await fetchAdminData(user, isAdmin, canEditCms);
+    }
+  };
+
+  const handleUpdateInquiry = async (id: string, status: InquiryStatus, adminNote: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'inquiries', id), {
+        status,
+        adminNote: adminNote.slice(0, 500),
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Status pesan masuk berhasil diperbarui.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal memperbarui pesan masuk.'), 'error');
+    }
+  };
+
+  const handleDeleteInquiry = async (id: string) => {
+    if (!user || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'inquiries', id));
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Pesan masuk dihapus.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal menghapus pesan masuk.'), 'error');
+    }
+  };
+
+  const handleExportInquiriesCsv = async (rows: Inquiry[]) => {
+    try {
+      const resp = await fetch('/api/export/inquiries-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inquiries: rows.map((r) => ({
+            createdAtLabel: formatDateID(r.createdAt),
+            name: r.name,
+            contact: r.contact || '',
+            topic: r.topic,
+            message: r.message,
+            status: r.status,
+            adminNote: r.adminNote || '',
+          })),
+        }),
+      });
+      if (!resp.ok) throw new Error('Ekspor CSV pesan gagal.');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pesan-masuk-radena-digital.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Daftar pesan masuk CSV berhasil diunduh.');
+    } catch (err) {
+      notify(extractErrorMessage(err, 'Gagal mengekspor CSV pesan masuk.'), 'error');
+    }
+  };
+
+  const cartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A]">
+      {currentView === 'admin' ? (
+        <AdminDashboard
+          user={user}
+          userRole={isAdmin ? 'admin' : userRole}
+          isAdmin={isAdmin}
+          canEditCms={canEditCms}
+          authReady={authReady}
+          onSignIn={handleSignIn}
+          onSignOut={handleSignOut}
+          onBackToSite={() => setCurrentView('home')}
+          analytics={analytics}
+          analyticsLoading={analyticsLoading}
+          products={adminProducts}
+          catalogProducts={displayProducts}
+          productAccessMap={productAccessMap}
+          articles={adminArticles}
+          coupons={coupons}
+          bonuses={bonuses}
+          orders={orders}
+          inquiries={inquiries}
+          users={usersList}
+          settings={settings}
+          seeding={seeding}
+          onSeedDemoData={handleSeedDemoData}
+          onExportCsv={handleExportCsv}
+          onSaveProduct={handleSaveProduct}
+          onDeleteProduct={handleDeleteProduct}
+          onToggleProductStatus={handleToggleProductStatus}
+          onSaveArticle={handleSaveArticle}
+          onDeleteArticle={handleDeleteArticle}
+          onToggleArticleStatus={handleToggleArticleStatus}
+          onSaveCoupon={handleSaveCoupon}
+          onToggleCouponStatus={handleToggleCouponStatus}
+          onDeleteCoupon={handleDeleteCoupon}
+          onSaveBonus={handleSaveBonus}
+          onToggleBonusStatus={handleToggleBonusStatus}
+          onDeleteBonus={handleDeleteBonus}
+          onSeedSampleBonuses={handleSeedSampleBonuses}
+          onImportFlagshipCatalog={handleImportFlagshipCatalog}
+          onImportEbookBonuses={handleImportEbookBonuses}
+          onUpdateUserRole={handleUpdateUserRole}
+          onToggleUserStatus={handleToggleUserStatus}
+          onAddUser={handleAddUser}
+          onDeleteUser={handleDeleteUser}
+          onSaveCustomer={handleSaveCustomer}
+          onExportCustomersCsv={handleExportCustomersCsv}
+          onUpdateOrderStatus={handleUpdateOrderStatus}
+          onUpdateOrderDelivery={handleUpdateOrderDelivery}
+          onDeleteOrder={handleDeleteOrder}
+          onUpdateInquiry={handleUpdateInquiry}
+          onDeleteInquiry={handleDeleteInquiry}
+          onExportInquiriesCsv={handleExportInquiriesCsv}
+          onCreateManualOrder={handleCreateManualOrder}
+          onSaveSettings={handleSaveSettings}
+          onOpenCatalog={() => {
+            setCurrentView('products');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenTools={() => {
+            setCurrentView('tools');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      ) : (
+        <>
+          <Navbar
+            currentView={currentView}
+            onNavigate={(view) => {
+              setCurrentView(view);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            isSignedIn={Boolean(user)}
+          />
+          <StorefrontView
+            currentView={currentView}
+            settings={settings}
+            products={displayProducts}
+            articles={displayArticles}
+            orders={orders}
+            user={user}
+            isAdmin={isAdmin}
+            cartCount={cartCount}
+            isPreviewData={isPreviewData}
+            onNavigate={(view) => {
+              setCurrentView(view);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenCart={() => setCartOpen(true)}
+            onSelectProduct={(p) => setSelectedProduct(p)}
+            onAddToCart={handleAddToCart}
+            onSelectArticle={(a) => setSelectedArticle(a)}
+            onSignIn={handleSignIn}
+          />
+          <FloatingWhatsAppButton
+            whatsappNumber={settings.whatsappNumber}
+            products={displayProducts}
+            defaultName={user?.displayName || ''}
+            defaultEmail={user?.email || ''}
+            onSubmitInquiry={handleSubmitInquiry}
+          />
+        </>
+      )}
+
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={cart}
+        settings={settings}
+        onUpdateQty={handleUpdateCartQty}
+        onRemove={handleRemoveCartItem}
+        onCheckout={handleCheckout}
+        user={user}
+        onSignIn={handleSignIn}
+        onViewMyOrders={() => {
+          setCurrentView('my-orders');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+
+      <ProductDetailModal
+        product={selectedProduct}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={handleAddToCart}
+      />
+
+      <ArticleReaderModal
+        article={selectedArticle}
+        related={displayArticles.filter((a) => a.id !== selectedArticle?.id)}
+        onClose={() => setSelectedArticle(null)}
+        onSelectArticle={(a) => setSelectedArticle(a)}
+      />
+
+      {/* Quiet Toast Feedback */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-[60] max-w-sm px-4 py-3 flex items-center gap-3 shadow-xl border text-xs font-medium ${
+            toast.tone === 'error'
+              ? 'bg-[#B91C1C] text-white border-[#FACC15]/70'
+              : 'bg-[#0F2242] text-white border-[#FACC15]'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#FACC15] shrink-0" />
+          <span>{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Tutup pemberitahuan"
+            className="ml-1 text-[#CBD5E1] hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <RadenaApp />
+    </ErrorBoundary>
+  );
+}

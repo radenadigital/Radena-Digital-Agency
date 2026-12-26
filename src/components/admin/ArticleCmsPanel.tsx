@@ -1,0 +1,589 @@
+import { useMemo, useState } from 'react';
+import { Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import type { Article, PublishStatus } from '../../types/cms';
+import { ARTICLE_CATEGORY_SUGGESTIONS, ASSET_IMAGES, IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
+import { formatDateID, slugifyClient } from '../../lib/formatters';
+import { ArticleBodyRenderer } from '../common/ArticleBodyRenderer';
+import { SafeImage } from '../common/SafeImage';
+
+export interface ArticleFormInput {
+  title: string;
+  slug: string;
+  category: string;
+  excerpt: string;
+  content: string;
+  imageUrl: string;
+  authorName: string;
+  readTimeMinutes: number;
+  featured: boolean;
+  status: PublishStatus;
+}
+
+interface ArticleCmsPanelProps {
+  articles: Article[];
+  defaultAuthorName: string;
+  canEdit: boolean;
+  onSave: (data: ArticleFormInput, existingId?: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+  onToggleStatus: (article: Article) => Promise<void>;
+}
+
+export function ArticleCmsPanel({
+  articles,
+  defaultAuthorName,
+  canEdit,
+  onSave,
+  onDelete,
+  onToggleStatus,
+}: ArticleCmsPanelProps) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | PublishStatus>('all');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write');
+  const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const emptyForm: ArticleFormInput = {
+    title: '',
+    slug: '',
+    category: 'Aset Digital UMKM',
+    excerpt: '',
+    content: '',
+    imageUrl: ASSET_IMAGES.editorialDesk,
+    authorName: defaultAuthorName || 'Redaksi Radena',
+    readTimeMinutes: 3,
+    featured: false,
+    status: 'published',
+  };
+
+  const [form, setForm] = useState<ArticleFormInput>(emptyForm);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return articles.filter((a) => {
+      const matchStatus = statusFilter === 'all' || a.status === statusFilter;
+      const matchQ =
+        !q ||
+        a.title.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.authorName.toLowerCase().includes(q);
+      return matchStatus && matchQ;
+    });
+  }, [articles, search, statusFilter]);
+
+  const openCreate = () => {
+    setEditingId(undefined);
+    setForm(emptyForm);
+    setEditorMode('write');
+    setErrorMsg('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (a: Article) => {
+    setEditingId(a.id);
+    setForm({
+      title: a.title,
+      slug: a.slug,
+      category: a.category,
+      excerpt: a.excerpt,
+      content: a.content,
+      imageUrl: a.imageUrl,
+      authorName: a.authorName,
+      readTimeMinutes: a.readTimeMinutes,
+      featured: a.featured,
+      status: a.status,
+    });
+    setEditorMode('write');
+    setErrorMsg('');
+    setModalOpen(true);
+  };
+
+  const syncSlugAndReadTime = async (title: string, content: string) => {
+    try {
+      const resp = await fetch('/api/cms/slugify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, content }),
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as { slug?: string; readTimeMinutes?: number };
+        setForm((prev) => ({
+          ...prev,
+          slug: json.slug || prev.slug || slugifyClient(title),
+          readTimeMinutes: json.readTimeMinutes || prev.readTimeMinutes,
+        }));
+        return;
+      }
+    } catch {
+      // Fallback calculation
+    }
+    const words = content.trim().split(/\s+/).filter(Boolean).length;
+    setForm((prev) => ({
+      ...prev,
+      slug: prev.slug || slugifyClient(title),
+      readTimeMinutes: Math.max(1, Math.ceil(words / 180)),
+    }));
+  };
+
+  const insertSnippet = (snippet: string) => {
+    setForm((prev) => ({
+      ...prev,
+      content: prev.content ? `${prev.content}\n\n${snippet}` : snippet,
+    }));
+    setEditorMode('write');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const finalSlug = slugifyClient(form.slug || form.title);
+    if (form.title.trim().length < 3) {
+      setErrorMsg('Judul artikel minimal 3 karakter.');
+      return;
+    }
+    if (form.excerpt.trim().length < 10) {
+      setErrorMsg('Ringkasan artikel minimal 10 karakter.');
+      return;
+    }
+    if (form.content.trim().length < 20) {
+      setErrorMsg('Isi artikel minimal 20 karakter.');
+      return;
+    }
+
+    const words = form.content.trim().split(/\s+/).filter(Boolean).length;
+    const readTimeMinutes = Math.max(1, Math.min(120, Math.ceil(words / 180)));
+
+    setSaving(true);
+    try {
+      await onSave(
+        {
+          ...form,
+          title: form.title.trim(),
+          slug: finalSlug,
+          readTimeMinutes,
+        },
+        editingId
+      );
+      setModalOpen(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan artikel.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">CMS Jurnal &amp; Artikel</h2>
+          <p className="text-sm text-[#64748B] mt-1">
+            Tulis, pratinjau, jadwalkan draf, dan terbitkan artikel langsung ke situs Radena Digital.
+          </p>
+        </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            Tulis Artikel
+          </button>
+        )}
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="inline-flex items-center p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start">
+          {([
+            ['all', 'Semua'],
+            ['published', 'Terbit'],
+            ['draft', 'Draf'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className={`px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                statusFilter === key ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari judul atau penulis..."
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
+        {filtered.length === 0 ? (
+          <div className="py-16 text-center space-y-3 px-6">
+            <p className="font-serif text-xl text-[#0F2242]">Belum ada artikel</p>
+            <p className="text-sm text-[#64748B]">Mulai tulis artikel editorial pertama Anda menggunakan editor CMS.</p>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[#D9E1EC] text-left text-xs font-medium text-[#64748B] bg-[#F6F8FB]">
+                <th className="py-3 px-4">Artikel</th>
+                <th className="py-3 px-4">Kategori</th>
+                <th className="py-3 px-4">Penulis</th>
+                <th className="py-3 px-4">Terbit</th>
+                <th className="py-3 px-4">Status</th>
+                {canEdit && <th className="py-3 px-4 text-right">Aksi</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF2F7]">
+              {filtered.map((a) => (
+                <tr key={a.id} className="hover:bg-[#F6F8FB]">
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-3 min-w-[240px]">
+                      <div className="w-12 h-9 shrink-0 overflow-hidden bg-[#0F2242]">
+                        <SafeImage src={a.imageUrl} alt={a.title} fallbackTitle={a.title} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#0F172A] truncate max-w-[280px]">{a.title}</p>
+                        <p className="text-xs text-[#64748B]">{a.readTimeMinutes} menit baca</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-xs text-[#334155] whitespace-nowrap">{a.category}</td>
+                  <td className="py-3 px-4 text-xs text-[#334155] whitespace-nowrap">{a.authorName}</td>
+                  <td className="py-3 px-4 text-xs font-mono text-[#64748B] whitespace-nowrap">
+                    {formatDateID(a.createdAt)}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => void onToggleStatus(a)}
+                        className={`text-xs font-semibold underline-offset-4 hover:underline cursor-pointer ${
+                          a.status === 'published' ? 'text-[#1D4ED8]' : 'text-[#A16207]'
+                        }`}
+                      >
+                        {a.status === 'published' ? 'Terbit' : 'Draf'}
+                      </button>
+                    ) : (
+                      <span className={`text-xs font-semibold ${a.status === 'published' ? 'text-[#1D4ED8]' : 'text-[#A16207]'}`}>
+                        {a.status === 'published' ? 'Terbit' : 'Draf'}
+                      </span>
+                    )}
+                  </td>
+                  {canEdit && (
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(a)}
+                          aria-label={`Edit ${a.title}`}
+                          className="p-1.5 text-[#334155] hover:text-[#1D4ED8] cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        {confirmDeleteId === a.id ? (
+                          <div className="inline-flex items-center gap-1.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void onDelete(a.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 bg-[#B91C1C] text-white cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 border border-[#CBD5E1] text-[#334155] cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(a.id)}
+                            aria-label={`Hapus ${a.title}`}
+                            className="p-1.5 text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Article CMS Editor Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/70 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div className="triad-rule w-full" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30">
+              <h3 className="font-serif text-xl font-semibold">
+                {editingId ? 'Edit Artikel Jurnal' : 'Tulis Artikel Baru'}
+              </h3>
+              <button type="button" onClick={() => setModalOpen(false)} className="text-[#E2E8F0] hover:text-[#FACC15] cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Judul Artikel</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={form.title}
+                    onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                    onBlur={() => {
+                      if (!form.slug && form.title) void syncSlugAndReadTime(form.title, form.content);
+                    }}
+                    placeholder="Contoh: Panduan Membangun Konten Editorial Berkelanjutan"
+                    className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Slug URL</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={180}
+                      value={form.slug}
+                      onChange={(e) => setForm((f) => ({ ...f, slug: slugifyClient(e.target.value) }))}
+                      className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void syncSlugAndReadTime(form.title, form.content)}
+                      className="px-3 py-2 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer whitespace-nowrap"
+                    >
+                      Hitung
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Kategori</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    list="radena-article-categories"
+                    value={form.category}
+                    onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                    placeholder="Aset Digital UMKM / E-Book & Edukasi / Website UMKM / Tools AI"
+                    className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <datalist id="radena-article-categories">
+                    {ARTICLE_CATEGORY_SUGGESTIONS.map((cat) => (
+                      <option key={cat} value={cat} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Nama Penulis</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={form.authorName}
+                    onChange={(e) => setForm((f) => ({ ...f, authorName: e.target.value }))}
+                    className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Status Publikasi</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as PublishStatus }))}
+                    className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  >
+                    <option value="published">Terbit (Tampil di Jurnal)</option>
+                    <option value="draft">Draf (Simpan Sementara)</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Gambar Sampul</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
+                      onChange={(e) => {
+                        if (e.target.value) setForm((f) => ({ ...f, imageUrl: e.target.value }));
+                      }}
+                      className="px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                    >
+                      <option value="">Pilih aset studio bawaan...</option>
+                      {IMAGE_PRESET_OPTIONS.map((opt) => (
+                        <option key={opt.url} value={opt.url}>{opt.label}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={form.imageUrl}
+                      onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                      placeholder="https://... atau aset lokal"
+                      className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Ringkasan (Excerpt)</label>
+                  <textarea
+                    required
+                    rows={2}
+                    maxLength={360}
+                    value={form.excerpt}
+                    onChange={(e) => setForm((f) => ({ ...f, excerpt: e.target.value }))}
+                    placeholder="Pengantar singkat yang muncul di kartu artikel dan hasil pencarian..."
+                    className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                {/* Rich Formatting Toolbar + Write/Preview Tabs */}
+                <div className="sm:col-span-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[#334155]">
+                      Isi Artikel · Estimasi {Math.max(1, Math.ceil(form.content.trim().split(/\s+/).filter(Boolean).length / 180))} menit baca
+                    </label>
+                    <div className="inline-flex border border-[#CBD5E1] bg-white">
+                      <button
+                        type="button"
+                        onClick={() => setEditorMode('write')}
+                        className={`px-3 py-1 text-xs font-semibold cursor-pointer ${
+                          editorMode === 'write' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                        }`}
+                      >
+                        Tulis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditorMode('preview')}
+                        className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold cursor-pointer ${
+                          editorMode === 'preview' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                        }`}
+                      >
+                        <Eye className="w-3 h-3" />
+                        Pratinjau
+                      </button>
+                    </div>
+                  </div>
+
+                  {editorMode === 'write' ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                        <button
+                          type="button"
+                          onClick={() => insertSnippet('## Judul Sub-bab Baru')}
+                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                        >
+                          Sub-bab
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => insertSnippet('- Poin penting pertama\n- Poin penting kedua')}
+                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                        >
+                          Daftar Poin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => insertSnippet('> Kutipan utama dari artikel ini.')}
+                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                        >
+                          Kutipan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => insertSnippet('Paragraf dengan **penekanan teks** untuk memperjelas ide utama.')}
+                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                        >
+                          Tebal
+                        </button>
+                      </div>
+                      <textarea
+                        required
+                        rows={8}
+                        maxLength={15000}
+                        value={form.content}
+                        onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
+                        placeholder="Gunakan baris kosong antar paragraf, ## untuk sub-bab, > untuk kutipan, dan - untuk daftar poin."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none leading-relaxed"
+                      />
+                    </>
+                  ) : (
+                    <div className="min-h-[210px] max-h-[340px] overflow-y-auto p-5 bg-white border border-[#CBD5E1]">
+                      {form.content.trim() ? (
+                        <ArticleBodyRenderer content={form.content} />
+                      ) : (
+                        <p className="text-xs text-[#64748B]">Belum ada isi artikel untuk dipratinjau.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <label className="sm:col-span-2 inline-flex items-center gap-2 text-sm text-[#1E293B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.featured}
+                    onChange={(e) => setForm((f) => ({ ...f, featured: e.target.checked }))}
+                    className="accent-[#1D4ED8]"
+                  />
+                  Tampilkan sebagai artikel pilihan
+                </label>
+              </div>
+
+              {errorMsg && <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-2.5">{errorMsg}</p>}
+
+              <div className="pt-4 border-t border-[#D9E1EC] flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium border border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Terbitkan Artikel'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

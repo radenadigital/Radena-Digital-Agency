@@ -1,0 +1,6 @@
+{
+  "name": "Radena Digital",
+  "description": "Platform web modern dengan katalog produk digital, jurnal artikel, sistem CMS terintegrasi, manajemen pengguna, dan dashboard statistik penjualan bertema Red Velvet & Gold.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,669 @@
+import { useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { ArrowRight, Search, ShoppingBag } from 'lucide-react';
+import type { AppView, Article, Order, Product, SiteSettings } from '../../types/cms';
+import { ASSET_IMAGES } from '../../lib/seedData';
+import { formatDateID, formatIDR } from '../../lib/formatters';
+import { SafeImage } from '../common/SafeImage';
+import { FinancialCalculatorView } from './FinancialCalculatorView';
+import { MyOrdersView } from './MyOrdersView';
+import { PortfolioView } from './PortfolioView';
+import { FaqView } from './FaqView';
+import { DisclaimerView } from './DisclaimerView';
+
+interface StorefrontViewProps {
+  currentView: AppView;
+  settings: SiteSettings;
+  products: Product[];
+  articles: Article[];
+  orders: Order[];
+  user: User | null;
+  isAdmin?: boolean;
+  cartCount: number;
+  onNavigate: (view: AppView) => void;
+  onOpenCart: () => void;
+  onSelectProduct: (product: Product) => void;
+  onAddToCart: (product: Product, qty: number) => void;
+  onSelectArticle: (article: Article) => void;
+  onSignIn: () => Promise<void>;
+  isPreviewData: boolean;
+}
+
+export function StorefrontView({
+  currentView,
+  settings,
+  products,
+  articles,
+  orders,
+  user,
+  isAdmin = false,
+  cartCount,
+  onNavigate,
+  onOpenCart,
+  onSelectProduct,
+  onAddToCart,
+  onSelectArticle,
+  onSignIn,
+  isPreviewData,
+}: StorefrontViewProps) {
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategory, setProductCategory] = useState('Semua');
+  const [articleSearch, setArticleSearch] = useState('');
+  const [articleCategory, setArticleCategory] = useState('Semua');
+
+  const publishedProducts = useMemo(
+    () => products.filter((p) => p.status === 'published'),
+    [products]
+  );
+
+  const publishedArticles = useMemo(
+    () => articles.filter((a) => a.status === 'published'),
+    [articles]
+  );
+
+  const productCategories = useMemo(() => {
+    const cats = new Set(publishedProducts.map((p) => p.category));
+    return ['Semua', ...Array.from(cats)];
+  }, [publishedProducts]);
+
+  const articleCategories = useMemo(() => {
+    const cats = new Set(publishedArticles.map((a) => a.category));
+    return ['Semua', ...Array.from(cats)];
+  }, [publishedArticles]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return publishedProducts.filter((p) => {
+      const matchCat = productCategory === 'Semua' || p.category === productCategory;
+      const matchQ =
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.shortDesc.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+  }, [publishedProducts, productCategory, productSearch]);
+
+  const filteredArticles = useMemo(() => {
+    const q = articleSearch.trim().toLowerCase();
+    return publishedArticles.filter((a) => {
+      const matchCat = articleCategory === 'Semua' || a.category === articleCategory;
+      const matchQ =
+        !q ||
+        a.title.toLowerCase().includes(q) ||
+        a.excerpt.toLowerCase().includes(q) ||
+        a.authorName.toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+  }, [publishedArticles, articleCategory, articleSearch]);
+
+  const renderProductCard = (product: Product) => (
+    <article
+      key={product.id}
+      className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/60"
+    >
+      <button
+        type="button"
+        onClick={() => onSelectProduct(product)}
+        className="block w-full aspect-[4/3] overflow-hidden bg-[#0F2242] cursor-pointer text-left"
+      >
+        <SafeImage
+          src={product.imageUrl}
+          alt={product.title}
+          fallbackTitle={product.title}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+      </button>
+
+      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
+            <span className="text-[#1D4ED8] font-semibold">{product.category}</span>
+            <span>{product.stock > 0 ? 'Tersedia' : 'Habis'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product)}
+            className="text-left block w-full cursor-pointer"
+          >
+            <h3 className="font-serif text-[19px] font-semibold text-[#0F172A] leading-snug group-hover:text-[#B91C1C] transition-colors">
+              {product.title}
+            </h3>
+          </button>
+          <p className="text-sm text-[#334155] line-clamp-2 leading-relaxed">{product.shortDesc}</p>
+        </div>
+
+        <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
+          <div>
+            <p className="font-mono text-[15px] font-semibold tabular-nums text-[#B91C1C]">
+              {formatIDR(product.price)}
+            </p>
+            {product.comparePrice && product.comparePrice > product.price && (
+              <p className="font-mono text-xs tabular-nums text-[#64748B] line-through">
+                {formatIDR(product.comparePrice)}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={product.stock <= 0}
+            onClick={() => onAddToCart(product, 1)}
+            className="px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Pesan
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+
+  const renderArticleCard = (article: Article) => (
+    <article
+      key={article.id}
+      className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#EAB308]"
+    >
+      <button
+        type="button"
+        onClick={() => onSelectArticle(article)}
+        className="block w-full aspect-[4/3] overflow-hidden bg-[#0F2242] cursor-pointer text-left"
+      >
+        <SafeImage
+          src={article.imageUrl}
+          alt={article.title}
+          fallbackTitle={article.title}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+      </button>
+      <div className="p-6 flex-1 flex flex-col justify-between gap-4">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+            <span className="text-[#A16207] font-semibold">{article.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatDateID(article.createdAt)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{article.readTimeMinutes} menit baca</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectArticle(article)}
+            className="text-left block w-full cursor-pointer"
+          >
+            <h3 className="font-serif text-xl font-semibold text-[#0F172A] leading-snug group-hover:text-[#1D4ED8] transition-colors">
+              {article.title}
+            </h3>
+          </button>
+          <p className="text-sm text-[#334155] leading-relaxed line-clamp-3">{article.excerpt}</p>
+        </div>
+
+        <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between text-xs">
+          <span className="text-[#64748B]">Oleh {article.authorName}</span>
+          <button
+            type="button"
+            onClick={() => onSelectArticle(article)}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#B91C1C] hover:text-[#0F2242] transition-colors cursor-pointer"
+          >
+            Baca Selengkapnya
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+
+  return (
+    <div className="min-h-[calc(100vh-68px)] flex flex-col justify-between">
+      <main className="flex-1">
+        {/* HOME VIEW */}
+        {currentView === 'home' && (
+          <>
+            {/* Cyclops Blue, Deadpool Red & Wolverine Yellow Split Hero */}
+            <section className="bg-[#0F2242] text-white border-b border-[#2563EB]/40">
+              <div className="max-w-[1200px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                <div className="lg:col-span-6 px-5 sm:px-8 lg:pr-12 py-14 sm:py-20 lg:py-24 flex flex-col justify-center space-y-6">
+                  <p className="text-xs font-semibold tracking-wider text-[#FACC15]">
+                    {settings.heroEyebrow}
+                  </p>
+                  <h1
+                    className="font-serif font-semibold text-white leading-[1.12] tracking-tight"
+                    style={{ fontSize: 'clamp(2.2rem, 4vw, 3.5rem)' }}
+                  >
+                    {settings.heroTitle}
+                  </h1>
+                  <div className="triad-rule w-28" aria-hidden="true" />
+                  <p className="text-[15.5px] text-[#CBD5E1] leading-[1.7] max-w-[52ch]">
+                    {settings.heroSubtitle}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('products')}
+                      className="px-6 py-3 text-sm font-bold bg-[#B91C1C] text-white hover:bg-[#DC2626] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {settings.heroCtaText}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('articles')}
+                      className="inline-flex items-center gap-2 text-sm font-semibold text-[#FACC15] border-b-2 border-[#FACC15]/70 pb-0.5 hover:text-[#FDE047] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Baca Jurnal Editorial
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 relative min-h-[300px] sm:min-h-[380px] lg:min-h-full bg-[#0A1628] overflow-hidden">
+                  <SafeImage
+                    src={ASSET_IMAGES.hero}
+                    alt="Komposisi geometris merah crimson, kuning emas, dan biru kobalt Radena Digital"
+                    fallbackTitle="Radena Digital"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#0F2242]/55 via-transparent to-transparent pointer-events-none hidden lg:block" />
+                </div>
+              </div>
+            </section>
+
+            {/* Full-width 4-column Quantitative Strip */}
+            <section className="bg-white border-b border-[#D9E1EC]">
+              <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-8 grid grid-cols-2 lg:grid-cols-4 gap-8">
+                <div>
+                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#B91C1C]">
+                    {publishedProducts.length}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Produk Digital Aktif</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#1D4ED8]">
+                    {publishedArticles.length}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Artikel Jurnal Terbit</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#A16207]">
+                    98,4%
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Kepuasan Klien 2026</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#0F2242]">
+                    24 Jam
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Dukungan Implementasi</p>
+                </div>
+              </div>
+            </section>
+
+            {/* Featured Products */}
+            <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-10">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#D9E1EC] pb-5">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[#B91C1C]">Koleksi Pilihan</p>
+                  <h2 className="font-serif text-3xl font-semibold text-[#0F172A]">Produk Digital Unggulan</h2>
+                </div>
+                <div className="flex items-center gap-4">
+                  {cartCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenCart}
+                      className="inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors cursor-pointer"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      Keranjang ({cartCount})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('products')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4ED8] hover:text-[#B91C1C] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    Lihat Semua Produk
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {isPreviewData && (
+                <p className="text-xs text-[#64748B]">
+                  Menampilkan katalog kurasi awal. Masuk ke Dashboard Admin untuk mengelola produk dan artikel secara langsung.
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                {publishedProducts.slice(0, 3).map(renderProductCard)}
+              </div>
+            </section>
+
+            {/* Featured Articles */}
+            <section className="bg-[#EEF2F7]/80 border-y border-[#D9E1EC]">
+              <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-10">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#CBD5E1] pb-5">
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-[#A16207]">Publikasi CMS</p>
+                    <h2 className="font-serif text-3xl font-semibold text-[#0F172A]">Jurnal &amp; Artikel Terbaru</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('articles')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4ED8] hover:text-[#B91C1C] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    Semua Artikel
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                  {publishedArticles.slice(0, 3).map(renderArticleCard)}
+                </div>
+              </div>
+            </section>
+
+            {/* Brand Philosophy */}
+            <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 sm:py-20">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+                <div className="lg:col-span-5 aspect-[4/3] overflow-hidden bg-[#0F2242]">
+                  <SafeImage
+                    src={ASSET_IMAGES.editorialDesk}
+                    alt="Studio editorial Radena Digital"
+                    fallbackTitle="Radena Digital Studio"
+                  />
+                </div>
+                <div className="lg:col-span-7 space-y-5 lg:pl-4">
+                  <p className="text-xs font-semibold text-[#1D4ED8]">Tentang Radena Digital</p>
+                  <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A] leading-tight">
+                    {settings.aboutTitle}
+                  </h2>
+                  <div className="triad-rule w-20" aria-hidden="true" />
+                  <p className="text-[15.5px] text-[#334155] leading-[1.75] max-w-[60ch]">
+                    {settings.aboutBody}
+                  </p>
+                  <div className="pt-2 flex flex-wrap items-center gap-5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('about')}
+                      className="px-5 py-2.5 text-sm font-semibold bg-[#0F2242] text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                    >
+                      Kenali Lebih Dekat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('admin')}
+                      className="text-sm font-semibold text-[#B91C1C] hover:text-[#0F2242] border-b-2 border-[#FACC15] pb-0.5 transition-colors cursor-pointer"
+                    >
+                      Buka Panel Pengelola CMS
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* PRODUCTS VIEW */}
+        {currentView === 'products' && (
+          <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#D9E1EC] pb-6">
+              <div className="space-y-2 max-w-xl">
+                <p className="text-xs font-semibold text-[#B91C1C]">Mesin Aset Digital</p>
+                <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A]">
+                  E-Book, E-Course, Tools &amp; Jasa UMKM
+                </h1>
+                <p className="text-sm text-[#334155]">
+                  Seluruh katalog aset digital dan layanan ini terhubung langsung dengan modul CMS di Dashboard Admin Radena Digital.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                Keranjang ({cartCount})
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+                {productCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setProductCategory(cat)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      productCategory === cat
+                        ? 'bg-[#0F2242] text-[#FACC15]'
+                        : 'text-[#334155] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Cari produk digital..."
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="py-16 text-center bg-white border border-[#D9E1EC] space-y-2">
+                <p className="font-serif text-xl text-[#0F2242]">Produk tidak ditemukan</p>
+                <p className="text-sm text-[#64748B]">Coba gunakan kata kunci pencarian atau kategori lainnya.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                {filteredProducts.map(renderProductCard)}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* INTERACTIVE FINANCIAL CALCULATOR TOOL */}
+        {currentView === 'tools' && (
+          <FinancialCalculatorView
+            products={publishedProducts}
+            orders={orders}
+            isSignedIn={Boolean(user)}
+            isAdmin={isAdmin}
+            onSignIn={onSignIn}
+            onSelectProduct={onSelectProduct}
+            onNavigate={onNavigate}
+          />
+        )}
+
+        {/* BUYER ORDERS PORTAL */}
+        {currentView === 'my-orders' && (
+          <MyOrdersView
+            user={user}
+            orders={orders}
+            settings={settings}
+            onSignIn={onSignIn}
+            onNavigate={onNavigate}
+          />
+        )}
+
+        {/* ARTICLES VIEW */}
+        {currentView === 'articles' && (
+          <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-8">
+            <div className="border-b border-[#D9E1EC] pb-6 space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold text-[#A16207]">Jurnal &amp; Edukasi</p>
+              <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A]">
+                Panduan Aset Digital, AI &amp; UMKM
+              </h1>
+              <p className="text-sm text-[#334155]">
+                Artikel edukasi seputar e-book interaktif, produktivitas AI, dan pengelolaan website UMKM langsung dari CMS Radena Digital.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+                {articleCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setArticleCategory(cat)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      articleCategory === cat
+                        ? 'bg-[#0F2242] text-[#FACC15]'
+                        : 'text-[#334155] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={articleSearch}
+                  onChange={(e) => setArticleSearch(e.target.value)}
+                  placeholder="Cari judul atau penulis..."
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {filteredArticles.length === 0 ? (
+              <div className="py-16 text-center bg-white border border-[#D9E1EC] space-y-2">
+                <p className="font-serif text-xl text-[#0F2242]">Artikel tidak ditemukan</p>
+                <p className="text-sm text-[#64748B]">Sesuaikan kata kunci atau pilih kategori artikel lainnya.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                {filteredArticles.map(renderArticleCard)}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ABOUT VIEW */}
+        {currentView === 'about' && (
+          <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-14 sm:py-20 space-y-14">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+              <div className="lg:col-span-7 space-y-6 flex flex-col justify-center">
+                <p className="text-xs font-semibold text-[#1D4ED8]">Profil Ekosistem</p>
+                <h1 className="font-serif text-3xl sm:text-5xl font-semibold text-[#0F172A] leading-[1.15]">
+                  {settings.aboutTitle}
+                </h1>
+                <div className="triad-rule w-28" aria-hidden="true" />
+                <p className="text-base text-[#334155] leading-[1.8] max-w-[60ch]">{settings.aboutBody}</p>
+                <div className="pt-2 text-sm text-[#334155] space-y-1">
+                  <p className="font-medium text-[#0F2242]">Kontak Resmi</p>
+                  <p className="font-mono text-sm text-[#B91C1C]">{settings.contactEmail}</p>
+                </div>
+              </div>
+              <div className="lg:col-span-5 aspect-[4/3] lg:aspect-auto overflow-hidden bg-[#0F2242]">
+                <SafeImage
+                  src={ASSET_IMAGES.brandKit}
+                  alt="Identitas studio Radena Digital"
+                  fallbackTitle="Radena Digital"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-10 border-t border-[#D9E1EC]">
+              <div className="space-y-2.5">
+                <h2 className="font-serif text-xl font-semibold text-[#B91C1C]">01. E-Book &amp; E-Course Interaktif</h2>
+                <p className="text-sm text-[#334155] leading-relaxed">
+                  Materi edukasi keuangan, produktivitas, dan aset digital yang dilengkapi simulator serta checklist siap praktik.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                <h2 className="font-serif text-xl font-semibold text-[#A16207]">02. Tools Web &amp; Jasa UMKM</h2>
+                <p className="text-sm text-[#334155] leading-relaxed">
+                  Perangkat utilitas praktis, direktori prompt AI, serta paket pembuatan website UMKM yang rapi dan ramah pencarian.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                <h2 className="font-serif text-xl font-semibold text-[#1D4ED8]">03. CMS, Pelanggan &amp; Analitik</h2>
+                <p className="text-sm text-[#334155] leading-relaxed">
+                  Kelola katalog, artikel edukasi, direktori pelanggan, pesanan, dan grafik statistik penjualan dalam satu domain terpadu.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* PORTFOLIO VIEW */}
+        {currentView === 'portfolio' && (
+          <PortfolioView settings={settings} onNavigate={onNavigate} />
+        )}
+
+        {/* FAQ VIEW */}
+        {currentView === 'faq' && (
+          <FaqView settings={settings} onNavigate={onNavigate} />
+        )}
+
+        {/* DISCLAIMER VIEW */}
+        {currentView === 'disclaimer' && (
+          <DisclaimerView settings={settings} onNavigate={onNavigate} />
+        )}
+      </main>
+
+      {/* Quiet Footer */}
+      <footer className="bg-[#0A1628] text-[#CBD5E1]">
+        <div className="triad-rule w-full" aria-hidden="true" />
+        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              aria-label="Kembali ke beranda Radena Digital"
+              className="inline-flex items-center cursor-pointer transition-opacity hover:opacity-90"
+            >
+              <img
+                src="/assets/aistudio/radena-digital-logo-transparent.png"
+                alt="Radena Digital — Your Alternative Digital Solutions"
+                className="h-11 sm:h-12 w-auto object-contain select-none"
+              />
+            </button>
+            <p className="text-xs text-[#94A3B8]">
+              © {new Date().getFullYear()} Radena Digital · {settings.contactEmail}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-6 text-xs font-medium">
+            <button type="button" onClick={() => onNavigate('home')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Beranda
+            </button>
+            <button type="button" onClick={() => onNavigate('products')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Produk
+            </button>
+            <button type="button" onClick={() => onNavigate('portfolio')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Portofolio
+            </button>
+            <button type="button" onClick={() => onNavigate('tools')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Tools Gratis
+            </button>
+            <button type="button" onClick={() => onNavigate('articles')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Artikel
+            </button>
+            <button type="button" onClick={() => onNavigate('my-orders')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Pesanan Saya
+            </button>
+            <button type="button" onClick={() => onNavigate('about')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Tentang
+            </button>
+            <button type="button" onClick={() => onNavigate('faq')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              FAQ
+            </button>
+            <button type="button" onClick={() => onNavigate('disclaimer')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Disclaimer
+            </button>
+            <button type="button" onClick={() => onNavigate('admin')} className="text-[#FACC15] hover:text-white transition-colors cursor-pointer">
+              Dashboard Admin
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

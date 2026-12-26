@@ -1,0 +1,486 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'radena.digital@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isEditorOrAdmin() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isSafeUrl(url) {
+      return url is string && url.size() <= 500 && (
+        url.size() == 0 ||
+        url.matches('^https://.*') ||
+        url.matches('^/src/assets/images/.*')
+      );
+    }
+
+    function isSafeAccessUrl(url) {
+      return url is string && url.size() <= 500 && (
+        url.size() == 0 ||
+        url.matches('^https://.*')
+      );
+    }
+
+    // ---- Validation blueprints ----
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'category', 'price', 'stock',
+          'shortDesc', 'description', 'imageUrl', 'featured',
+          'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'slug', 'category', 'price', 'comparePrice', 'stock',
+          'shortDesc', 'description', 'imageUrl', 'featured', 'hasAccessLink',
+          'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9-]+$') &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.price is number && data.price >= 0 && data.price <= 1000000000 &&
+        (!('comparePrice' in data) || (data.comparePrice is number && data.comparePrice >= 0 && data.comparePrice <= 1000000000)) &&
+        data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
+        data.shortDesc is string && data.shortDesc.size() >= 4 && data.shortDesc.size() <= 240 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 5000 &&
+        isSafeUrl(data.imageUrl) &&
+        data.featured is bool &&
+        (!('hasAccessLink' in data) || data.hasAccessLink is bool) &&
+        data.status in ['published', 'draft'] &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductAccess(data) {
+      return data.keys().hasAll(['accessUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['accessUrl', 'accessNote', 'updatedAt']) &&
+        isSafeAccessUrl(data.accessUrl) &&
+        (!('accessNote' in data) || (data.accessNote is string && data.accessNote.size() <= 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'category', 'excerpt', 'content',
+          'imageUrl', 'authorName', 'readTimeMinutes', 'featured',
+          'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'slug', 'category', 'excerpt', 'content',
+          'imageUrl', 'authorName', 'readTimeMinutes', 'featured',
+          'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 180 && data.slug.matches('^[a-z0-9-]+$') &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 360 &&
+        data.content is string && data.content.size() >= 20 && data.content.size() <= 15000 &&
+        isSafeUrl(data.imageUrl) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+        data.readTimeMinutes is number && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 120 &&
+        data.featured is bool &&
+        data.status in ['published', 'draft'] &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'buyerUid', 'customerName', 'customerEmail',
+          'productId', 'productTitle', 'category', 'quantity',
+          'unitPrice', 'totalAmount', 'monthKey', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderCode', 'buyerUid', 'customerName', 'customerEmail', 'customerPhone',
+          'productId', 'productTitle', 'category', 'quantity',
+          'unitPrice', 'discountAmount', 'couponCode', 'totalAmount', 'monthKey', 'status',
+          'deliveryUrl', 'deliveryNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 40 && data.orderCode.matches('^[A-Z0-9-]+$') &&
+        data.buyerUid is string && data.buyerUid.size() >= 1 && data.buyerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+        data.customerEmail is string && data.customerEmail.size() >= 5 && data.customerEmail.size() <= 160 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30)) &&
+        data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 140 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 1000 &&
+        data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000000 &&
+        (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 30)) &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        (
+          (!('discountAmount' in data) && data.totalAmount == data.unitPrice * data.quantity) ||
+          ('discountAmount' in data &&
+            data.discountAmount is number &&
+            data.discountAmount >= 0 &&
+            data.discountAmount <= data.unitPrice * data.quantity &&
+            data.totalAmount == data.unitPrice * data.quantity - data.discountAmount)
+        ) &&
+        data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.status in ['pending', 'paid', 'completed', 'cancelled'] &&
+        (!('deliveryUrl' in data) || isSafeAccessUrl(data.deliveryUrl)) &&
+        (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'displayName', 'email', 'role', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'displayName', 'email', 'role', 'status', 'photoUrl',
+          'phone', 'company', 'segment', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.role in ['admin', 'editor', 'customer', 'member'] &&
+        data.status in ['active', 'inactive'] &&
+        (!('photoUrl' in data) || isSafeUrl(data.photoUrl)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('company' in data) || (data.company is string && data.company.size() <= 100)) &&
+        (!('segment' in data) || data.segment in ['Reguler', 'VIP', 'Korporat']) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminSentinel(data) {
+      return data.keys().hasAll(['role', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['role', 'email', 'grantedAt']) &&
+        data.role == 'admin' &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'heroEyebrow', 'heroTitle', 'heroSubtitle', 'heroCtaText',
+          'aboutTitle', 'aboutBody', 'contactEmail', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'heroEyebrow', 'heroTitle', 'heroSubtitle', 'heroCtaText',
+          'aboutTitle', 'aboutBody', 'contactEmail', 'whatsappNumber', 'paymentInfo', 'updatedAt'
+        ]) &&
+        data.heroEyebrow is string && data.heroEyebrow.size() <= 80 &&
+        data.heroTitle is string && data.heroTitle.size() >= 4 && data.heroTitle.size() <= 140 &&
+        data.heroSubtitle is string && data.heroSubtitle.size() >= 10 && data.heroSubtitle.size() <= 360 &&
+        data.heroCtaText is string && data.heroCtaText.size() >= 2 && data.heroCtaText.size() <= 40 &&
+        data.aboutTitle is string && data.aboutTitle.size() >= 4 && data.aboutTitle.size() <= 140 &&
+        data.aboutBody is string && data.aboutBody.size() >= 10 && data.aboutBody.size() <= 2000 &&
+        data.contactEmail is string && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160 &&
+        (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 25)) &&
+        (!('paymentInfo' in data) || (data.paymentInfo is string && data.paymentInfo.size() <= 800)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll([
+          'code', 'title', 'discountType', 'discountValue',
+          'targetCategory', 'minPurchase', 'maxUses', 'usedCount',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'title', 'discountType', 'discountValue',
+          'targetCategory', 'minPurchase', 'maxUses', 'usedCount',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 30 && data.code.matches('^[A-Z0-9-]+$') &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.discountType in ['percent', 'fixed'] &&
+        data.discountValue is number &&
+        (
+          (data.discountType == 'percent' && data.discountValue >= 1 && data.discountValue <= 100) ||
+          (data.discountType == 'fixed' && data.discountValue >= 1000 && data.discountValue <= 100000000)
+        ) &&
+        data.targetCategory is string && data.targetCategory.size() >= 2 && data.targetCategory.size() <= 60 &&
+        data.minPurchase is number && data.minPurchase >= 0 && data.minPurchase <= 1000000000 &&
+        data.maxUses is number && data.maxUses >= 0 && data.maxUses <= 1000000 &&
+        data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 1000000 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'name', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'contact', 'topic', 'message', 'status', 'adminNote', 'senderUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (!('contact' in data) || (data.contact is string && data.contact.size() <= 100)) &&
+        data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 120 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 600 &&
+        data.status in ['new', 'replied', 'closed'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        (!('senderUid' in data) || (data.senderUid is string && data.senderUid.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExtraBonus(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'description', 'accessUrl', 'audience', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'description', 'accessUrl', 'accessNote', 'audience', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 500 &&
+        isSafeAccessUrl(data.accessUrl) &&
+        (!('accessNote' in data) || (data.accessNote is string && data.accessNote.size() <= 300)) &&
+        data.audience in ['buyers', 'all'] &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Collection rules ----
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().status == 'published' || isEditorOrAdmin());
+      allow list: if existing().status == 'published' || isEditorOrAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow update: if isSignedIn() && isVerified() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'category', 'price', 'comparePrice', 'stock',
+          'shortDesc', 'description', 'imageUrl', 'featured', 'hasAccessLink', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
+    }
+
+    match /productAccess/{productId} {
+      // Paid digital delivery URLs restricted exclusively to verified Admin/Editor
+      allow get: if isValidId(productId) && isEditorOrAdmin();
+      allow list: if isEditorOrAdmin();
+      allow create, update: if isSignedIn() && isVerified() && isValidId(productId) &&
+        isValidProductAccess(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
+    }
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == 'published' || isEditorOrAdmin());
+      allow list: if existing().status == 'published' || isEditorOrAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(articleId) && isValidArticle(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow update: if isSignedIn() && isVerified() && isValidId(articleId) && isValidArticle(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'category', 'excerpt', 'content', 'imageUrl',
+          'authorName', 'readTimeMinutes', 'featured', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(articleId) && isEditorOrAdmin();
+    }
+
+    match /orders/{orderId} {
+      // PII isolated: only Admin or buyer can read
+      allow get: if isValidId(orderId) && isSignedIn() && (isAdmin() || existing().buyerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().buyerUid == request.auth.uid);
+      allow create: if isSignedIn() && isVerified() && isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().buyerUid == request.auth.uid &&
+            incoming().status == 'pending' &&
+            !('deliveryUrl' in incoming()) &&
+            !('deliveryNote' in incoming()))
+        );
+      allow update: if isSignedIn() && isVerified() && isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().unitPrice == existing().unitPrice &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'quantity', 'totalAmount', 'customerPhone', 'deliveryUrl', 'deliveryNote'
+          ])) ||
+          (existing().buyerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(orderId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      // PII isolated: only self or Admin
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (userId == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            incoming().role == 'member' &&
+            incoming().status == 'active')
+        );
+      allow update: if isSignedIn() && isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'role', 'status', 'photoUrl', 'phone', 'company', 'segment', 'notes', 'updatedAt'
+          ])) ||
+          (userId == request.auth.uid &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'phone', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() && isVerified() && isValidId(userId) &&
+        isValidAdminSentinel(incoming()) &&
+        incoming().grantedAt == request.time &&
+        isBootstrappedAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isSignedIn() && isVerified() && isValidId(settingId) &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /coupons/{couponId} {
+      // Exact code lookup allowed for active coupons; listing restricted to Admin
+      allow get: if isValidId(couponId) && (existing().status == 'active' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isVerified() && isValidId(couponId) &&
+        isValidCoupon(incoming()) &&
+        incoming().code == couponId &&
+        incoming().usedCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() && isVerified() && isValidId(couponId) &&
+        isValidCoupon(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'discountType', 'discountValue', 'targetCategory',
+            'minPurchase', 'maxUses', 'usedCount', 'status', 'updatedAt'
+          ])) ||
+          (existing().status == 'active' &&
+            (existing().maxUses == 0 || existing().usedCount < existing().maxUses) &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(couponId) && isAdmin();
+    }
+
+    match /inquiries/{inquiryId} {
+      // Lead inbox: anyone can submit a valid new inquiry; strictly Admin-only read/update/delete
+      allow get, list: if isAdmin();
+      allow create: if isValidId(inquiryId) &&
+        isValidInquiry(incoming()) &&
+        incoming().status == 'new' &&
+        !('adminNote' in incoming()) &&
+        (!('senderUid' in incoming()) || (isSignedIn() && incoming().senderUid == request.auth.uid)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerified() && isValidId(inquiryId) &&
+        isAdmin() &&
+        isValidInquiry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isSignedIn() && isVerified() && isValidId(inquiryId) && isAdmin();
+    }
+
+    match /bonuses/{bonusId} {
+      // Signed-in members/customers can view active bonuses; only Admin manages bonuses
+      allow get: if isValidId(bonusId) && (isAdmin() || (isSignedIn() && existing().status == 'active'));
+      allow list: if isAdmin() || (isSignedIn() && existing().status == 'active');
+      allow create: if isSignedIn() && isVerified() && isValidId(bonusId) &&
+        isAdmin() &&
+        isValidExtraBonus(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerified() && isValidId(bonusId) &&
+        isAdmin() &&
+        isValidExtraBonus(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'description', 'accessUrl', 'accessNote', 'audience', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(bonusId) && isAdmin();
+    }
+  }
+}

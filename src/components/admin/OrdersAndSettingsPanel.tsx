@@ -1,0 +1,743 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, MessageCircle, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import type { Order, OrderStatus, Product, ProductAccess, SiteSettings, UserProfile } from '../../types/cms';
+import {
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  buildWhatsAppUrl,
+  formatIDR,
+  normalizeWhatsAppNumber,
+} from '../../lib/formatters';
+import { ReceiptModal } from './ReceiptModal';
+
+interface OrdersPanelProps {
+  orders: Order[];
+  products: Product[];
+  productAccessMap: Record<string, ProductAccess>;
+  users: UserProfile[];
+  settings: SiteSettings;
+  isAdmin: boolean;
+  onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onDeleteOrder: (orderId: string) => Promise<void>;
+  onCreateManualOrder: (payload: {
+    customerName: string;
+    customerEmail: string;
+    customerPhone?: string;
+    productId: string;
+    productTitle: string;
+    category: string;
+    quantity: number;
+    unitPrice: number;
+    monthKey: string;
+    status: OrderStatus;
+  }) => Promise<void>;
+}
+
+export function OrdersPanel({
+  orders,
+  products,
+  productAccessMap,
+  users,
+  settings,
+  isAdmin,
+  onUpdateStatus,
+  onDeleteOrder,
+  onCreateManualOrder,
+}: OrdersPanelProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || 'manual');
+  const [productTitle, setProductTitle] = useState(products[0]?.title || 'Finansia: E-Book Keuangan Gen Z');
+  const [category, setCategory] = useState(products[0]?.category || 'E-Book Interaktif');
+  const [quantity, setQuantity] = useState(1);
+  const [unitPrice, setUnitPrice] = useState(products[0]?.price || 149000);
+  const [monthKey, setMonthKey] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [status, setStatus] = useState<OrderStatus>('completed');
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+
+  const userPhoneByEmail = useMemo(() => {
+    const map: Record<string, string> = {};
+    users.forEach((u) => {
+      if (u.email && u.phone) {
+        map[u.email.toLowerCase()] = u.phone;
+      }
+    });
+    return map;
+  }, [users]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: orders.length, pending: 0, paid: 0, completed: 0, cancelled: 0 };
+    orders.forEach((o) => {
+      if (o.status in counts) counts[o.status] += 1;
+    });
+    return counts;
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter((o) => {
+      const matchStatus = statusFilter === 'all' || o.status === statusFilter;
+      const matchQuery =
+        !q ||
+        o.orderCode.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerEmail.toLowerCase().includes(q) ||
+        o.productTitle.toLowerCase().includes(q) ||
+        (o.couponCode || '').toLowerCase().includes(q);
+      return matchStatus && matchQuery;
+    });
+  }, [orders, search, statusFilter]);
+
+  const handleSelectProduct = (prodId: string) => {
+    setSelectedProdId(prodId);
+    const found = products.find((p) => p.id === prodId);
+    if (found) {
+      setProductTitle(found.title);
+      setCategory(found.category);
+      setUnitPrice(found.price);
+    }
+  };
+
+  const handleCopyAccess = async (order: Order, access: ProductAccess) => {
+    const msg = [
+      `Halo ${order.customerName}, terima kasih telah memesan di Radena Digital!`,
+      `Kode Pesanan: ${order.orderCode}`,
+      `Produk: ${order.productTitle}`,
+      '',
+      `Tautan Akses / Unduh: ${access.accessUrl}`,
+      access.accessNote ? `Catatan: ${access.accessNote}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedOrderId(order.id);
+      window.setTimeout(() => setCopiedOrderId((prev) => (prev === order.id ? null : prev)), 2500);
+    } catch {
+      // Clipboard optional
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (customerName.trim().length < 2 || !customerEmail.includes('@')) {
+      setErrorMsg('Lengkapi nama dan email pelanggan yang valid.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onCreateManualOrder({
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim(),
+        customerPhone: customerPhone.trim(),
+        productId: selectedProdId || 'manual',
+        productTitle: productTitle.trim(),
+        category: category.trim(),
+        quantity: Math.max(1, quantity),
+        unitPrice: Math.max(0, unitPrice),
+        monthKey,
+        status,
+      });
+      setCustomerName('');
+      setCustomerEmail('');
+      setCustomerPhone('');
+      setQuantity(1);
+      setModalOpen(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencatat pesanan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Daftar Transaksi &amp; Pesanan</h2>
+          <p className="text-sm text-[#64748B] mt-1">
+            Perbarui status pembayaran atau catat transaksi baru untuk memperbarui grafik penjualan.
+          </p>
+        </div>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg('');
+              setModalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            Catat Penjualan
+          </button>
+        )}
+      </div>
+
+      {/* Filter & Search Toolbar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start">
+          {(
+            [
+              { key: 'all', label: 'Semua', count: statusCounts.all },
+              { key: 'pending', label: 'Menunggu', count: statusCounts.pending },
+              { key: 'paid', label: 'Dibayar', count: statusCounts.paid },
+              { key: 'completed', label: 'Selesai', count: statusCounts.completed },
+              { key: 'cancelled', label: 'Dibatalkan', count: statusCounts.cancelled },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setStatusFilter(item.key)}
+              className={`px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                statusFilter === item.key
+                  ? 'bg-[#0F2242] text-[#FACC15]'
+                  : 'text-[#334155] hover:text-[#0F172A]'
+              }`}
+            >
+              {item.label} <span className="font-mono tabular-nums opacity-80">({item.count})</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari kode, nama, produk, kupon..."
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
+        {orders.length === 0 ? (
+          <div className="py-16 text-center space-y-2 px-6">
+            <p className="font-serif text-xl text-[#0F2242]">Belum ada pesanan</p>
+            <p className="text-sm text-[#64748B]">Pesanan dari katalog produk maupun pencatatan manual akan tampil di sini.</p>
+          </div>
+        ) : filteredOrders.length === 0 ? (
+          <div className="py-16 text-center space-y-2 px-6">
+            <p className="font-serif text-xl text-[#0F2242]">Tidak ada pesanan yang cocok</p>
+            <p className="text-sm text-[#64748B]">Ubah kata kunci pencarian atau pilih filter status lain.</p>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[#D9E1EC] text-left text-xs font-medium text-[#64748B] bg-[#F6F8FB]">
+                <th className="py-3 px-4">Kode</th>
+                <th className="py-3 px-4">Pelanggan</th>
+                <th className="py-3 px-4">Produk</th>
+                <th className="py-3 px-4">Periode</th>
+                <th className="py-3 px-4 text-right">Total</th>
+                <th className="py-3 px-4">Status</th>
+                {isAdmin && <th className="py-3 px-4 text-right">Aksi</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF2F7]">
+              {filteredOrders.map((order) => {
+                const access = productAccessMap[order.productId];
+                const buyerPhone =
+                  order.customerPhone || userPhoneByEmail[order.customerEmail.toLowerCase()] || '';
+                const waText = access?.accessUrl
+                  ? [
+                      `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
+                      `Kode: ${order.orderCode}`,
+                      `Produk: ${order.productTitle}`,
+                      '',
+                      `Berikut tautan akses / unduh produk digital Anda:`,
+                      access.accessUrl,
+                      access.accessNote ? `\nCatatan: ${access.accessNote}` : '',
+                    ].join('\n')
+                  : [
+                      `Halo ${order.customerName}, kami menghubungi terkait pesanan Anda di Radena Digital.`,
+                      `Kode: ${order.orderCode}`,
+                      `Produk: ${order.productTitle}`,
+                      `Total: ${formatIDR(order.totalAmount)}`,
+                      settings.paymentInfo ? `\n${settings.paymentInfo}` : '',
+                    ].join('\n');
+                const waBuyerUrl = buildWhatsAppUrl(buyerPhone, waText);
+
+                return (
+                  <tr key={order.id} className="hover:bg-[#F6F8FB]">
+                    <td className="py-3 px-4 font-mono text-xs text-[#334155] whitespace-nowrap">{order.orderCode}</td>
+                    <td className="py-3 px-4">
+                      <p className="text-[#0F172A] font-medium whitespace-nowrap">{order.customerName}</p>
+                      <p className="text-xs font-mono text-[#64748B]">{order.customerEmail}</p>
+                      {buyerPhone && <p className="text-[11px] font-mono text-[#15803D]">{buyerPhone}</p>}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="text-[#0F172A] max-w-[200px] truncate">{order.productTitle}</p>
+                      <p className="text-xs text-[#64748B]">
+                        {order.category} · {order.quantity}x
+                      </p>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-[#64748B] whitespace-nowrap">{order.monthKey}</td>
+                    <td className="py-3 px-4 font-mono text-xs tabular-nums text-right whitespace-nowrap">
+                      <p className="text-[#B91C1C] font-medium">{formatIDR(order.totalAmount)}</p>
+                      {order.discountAmount && order.discountAmount > 0 ? (
+                        <p className="text-[11px] text-[#15803D]">
+                          -{formatIDR(order.discountAmount)}
+                          {order.couponCode ? ` · ${order.couponCode}` : ''}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {isAdmin ? (
+                        <select
+                          aria-label={`Status ${order.orderCode}`}
+                          value={order.status}
+                          onChange={(e) => void onUpdateStatus(order.id, e.target.value as OrderStatus)}
+                          className={`text-xs font-semibold bg-white border border-[#CBD5E1] px-2 py-1 focus:border-[#2563EB] focus:outline-none ${ORDER_STATUS_COLORS[order.status]}`}
+                        >
+                          <option value="pending">Menunggu</option>
+                          <option value="paid">Dibayar</option>
+                          <option value="completed">Selesai</option>
+                          <option value="cancelled">Dibatalkan</option>
+                        </select>
+                      ) : (
+                        <span className={`text-xs font-semibold ${ORDER_STATUS_COLORS[order.status]}`}>
+                          {ORDER_STATUS_LABELS[order.status]}
+                        </span>
+                      )}
+                    </td>
+                    {isAdmin && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setReceiptOrder(order)}
+                            title="Cetak / Unduh PDF nota transaksi"
+                            aria-label={`Cetak nota ${order.orderCode}`}
+                            className="p-1.5 text-[#0F2242] hover:bg-[#EEF2F7] transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          {waBuyerUrl && (
+                            <a
+                              href={waBuyerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={access?.accessUrl ? 'Kirim akses produk via WhatsApp' : 'Hubungi pembeli via WhatsApp'}
+                              aria-label={`WhatsApp ${order.customerName}`}
+                              className="p-1.5 text-[#15803D] hover:bg-[#DCFCE7] transition-colors"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                            </a>
+                          )}
+                          {access?.accessUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyAccess(order, access)}
+                              title="Salin pesan & tautan akses produk"
+                              aria-label={`Salin akses ${order.orderCode}`}
+                              className="p-1.5 text-[#1D4ED8] hover:bg-[#EFF6FF] transition-colors cursor-pointer"
+                            >
+                              {copiedOrderId === order.id ? (
+                                <Check className="w-4 h-4 text-[#15803D]" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteOrder(order.id)}
+                            aria-label={`Hapus pesanan ${order.orderCode}`}
+                            className="p-1.5 text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <ReceiptModal
+        order={receiptOrder}
+        buyerPhone={
+          receiptOrder
+            ? receiptOrder.customerPhone || userPhoneByEmail[receiptOrder.customerEmail.toLowerCase()] || ''
+            : ''
+        }
+        settings={settings}
+        onClose={() => setReceiptOrder(null)}
+      />
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/70 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-lg shadow-2xl">
+            <div className="triad-rule w-full" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30">
+              <h3 className="font-serif text-xl font-semibold">Catat Penjualan Baru</h3>
+              <button type="button" onClick={() => setModalOpen(false)} className="text-[#E2E8F0] hover:text-[#FACC15] cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Nama Pelanggan</label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Email Pelanggan</label>
+                  <input
+                    type="email"
+                    required
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#334155] mb-1">No. WhatsApp Pelanggan (Opsional)</label>
+                  <input
+                    type="tel"
+                    maxLength={30}
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="Contoh: 081234567890"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                {products.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-[#334155] mb-1">Pilih dari Katalog</label>
+                    <select
+                      value={selectedProdId}
+                      onChange={(e) => handleSelectProduct(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({formatIDR(p.price)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Nama Produk</label>
+                  <input
+                    type="text"
+                    required
+                    value={productTitle}
+                    onChange={(e) => setProductTitle(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Kategori</label>
+                  <input
+                    type="text"
+                    required
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Harga Satuan (IDR)</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={unitPrice}
+                    onChange={(e) => setUnitPrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Jumlah</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Periode Bulan (YYYY-MM)</label>
+                  <input
+                    type="text"
+                    required
+                    pattern="\d{4}-\d{2}"
+                    value={monthKey}
+                    onChange={(e) => setMonthKey(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#334155] mb-1">Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as OrderStatus)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  >
+                    <option value="completed">Selesai</option>
+                    <option value="paid">Dibayar</option>
+                    <option value="pending">Menunggu</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 text-right font-mono text-sm font-semibold tabular-nums text-[#B91C1C]">
+                Total: {formatIDR(Math.max(1, quantity) * Math.max(0, unitPrice))}
+              </div>
+
+              {errorMsg && <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-2.5">{errorMsg}</p>}
+
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-[#D9E1EC]">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-xs border border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? 'Menyimpan...' : 'Simpan Transaksi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface SiteSettingsPanelProps {
+  settings: SiteSettings;
+  isAdmin: boolean;
+  onSaveSettings: (data: SiteSettings) => Promise<void>;
+}
+
+export function SiteSettingsPanel({ settings, isAdmin, onSaveSettings }: SiteSettingsPanelProps) {
+  const [form, setForm] = useState<SiteSettings>(settings);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavedMsg('');
+    setErrorMsg('');
+    setSaving(true);
+    try {
+      await onSaveSettings(form);
+      setSavedMsg('Perubahan konten beranda berhasil disimpan.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan situs.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <div>
+        <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Pengaturan Konten Situs (CMS)</h2>
+        <p className="text-sm text-[#64748B] mt-1">
+          Ubah tajuk utama, deskripsi beranda, dan informasi profil Radena Digital tanpa menyentuh kode.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="bg-white border border-[#D9E1EC] p-6 space-y-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Subjudul Atas Hero</label>
+            <input
+              type="text"
+              maxLength={80}
+              disabled={!isAdmin}
+              value={form.heroEyebrow}
+              onChange={(e) => setForm((f) => ({ ...f, heroEyebrow: e.target.value }))}
+              className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Label Tombol Utama</label>
+            <input
+              type="text"
+              required
+              maxLength={40}
+              disabled={!isAdmin}
+              value={form.heroCtaText}
+              onChange={(e) => setForm((f) => ({ ...f, heroCtaText: e.target.value }))}
+              className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-[#334155] mb-1">Judul Utama Hero (H1)</label>
+          <input
+            type="text"
+            required
+            maxLength={140}
+            disabled={!isAdmin}
+            value={form.heroTitle}
+            onChange={(e) => setForm((f) => ({ ...f, heroTitle: e.target.value }))}
+            className="w-full px-3.5 py-2 text-sm font-serif bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-[#334155] mb-1">Deskripsi Hero</label>
+          <textarea
+            required
+            rows={3}
+            maxLength={360}
+            disabled={!isAdmin}
+            value={form.heroSubtitle}
+            onChange={(e) => setForm((f) => ({ ...f, heroSubtitle: e.target.value }))}
+            className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+          />
+        </div>
+
+        <div className="pt-4 border-t border-[#EEF2F7] space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Judul Bagian Tentang</label>
+            <input
+              type="text"
+              required
+              maxLength={140}
+              disabled={!isAdmin}
+              value={form.aboutTitle}
+              onChange={(e) => setForm((f) => ({ ...f, aboutTitle: e.target.value }))}
+              className="w-full px-3.5 py-2 text-sm font-serif bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Isi Profil Studio</label>
+            <textarea
+              required
+              rows={4}
+              maxLength={2000}
+              disabled={!isAdmin}
+              value={form.aboutBody}
+              onChange={(e) => setForm((f) => ({ ...f, aboutBody: e.target.value }))}
+              className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Email Kontak Resmi</label>
+            <input
+              type="email"
+              required
+              maxLength={160}
+              disabled={!isAdmin}
+              value={form.contactEmail}
+              onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))}
+              className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[#EEF2F7] space-y-4">
+          <div className="flex items-start gap-2">
+            <MessageCircle className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-semibold text-[#0F2242]">Konfirmasi WhatsApp &amp; Pembayaran</h3>
+              <p className="text-xs text-[#64748B]">
+                Digunakan saat pembeli menekan tombol Konfirmasi via WhatsApp setelah membuat pesanan.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Nomor WhatsApp Admin</label>
+            <input
+              type="tel"
+              maxLength={25}
+              disabled={!isAdmin}
+              value={form.whatsappNumber || ''}
+              onChange={(e) => setForm((f) => ({ ...f, whatsappNumber: e.target.value }))}
+              placeholder="Contoh: 081234567890 atau 6281234567890"
+              className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+            {form.whatsappNumber && normalizeWhatsAppNumber(form.whatsappNumber).length >= 8 && (
+              <p className="text-[11px] font-mono text-[#15803D] mt-1">
+                Tautan aktif: https://wa.me/{normalizeWhatsAppNumber(form.whatsappNumber)}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">
+              Instruksi Pembayaran / Transfer Bank / QRIS
+            </label>
+            <textarea
+              rows={3}
+              maxLength={800}
+              disabled={!isAdmin}
+              value={form.paymentInfo || ''}
+              onChange={(e) => setForm((f) => ({ ...f, paymentInfo: e.target.value }))}
+              placeholder="Contoh: Transfer BCA 1234567890 a.n. Radena Digital atau minta kode QRIS via WhatsApp admin."
+              className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+        </div>
+
+        {savedMsg && <p className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] p-2.5">{savedMsg}</p>}
+        {errorMsg && <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-2.5">{errorMsg}</p>}
+
+        {isAdmin && (
+          <div className="pt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-6 py-2.5 text-xs font-semibold bg-[#1D4ED8] text-white hover:bg-[#163366] disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan Situs'}
+            </button>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}
