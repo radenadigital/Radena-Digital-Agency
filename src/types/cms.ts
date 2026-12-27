@@ -246,6 +246,9 @@ export type AdminTab =
   | 'course-access'
   | 'aset-plus'
   | 'bonuses'
+  | 'prompt-library'
+  | 'bank-hook'
+  | 'ai-directory'
   | 'inquiries'
   | 'users'
   | 'settings';

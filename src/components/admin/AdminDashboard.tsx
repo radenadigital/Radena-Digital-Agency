@@ -3,7 +3,9 @@ import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
   BarChart3,
+  Compass,
   FileText,
+  Flame,
   FolderArchive,
   Gift,
   GraduationCap,
@@ -15,6 +17,7 @@ import {
   PlayCircle,
   Settings,
   ShoppingCart,
+  Sparkles,
   Tag,
   Users,
   X,
@@ -22,6 +25,7 @@ import {
 import type {
   AdminTab,
   AnalyticsSummary,
+  AppView,
   Article,
   Coupon,
   Course,
@@ -50,6 +54,9 @@ import { AsetDigitalPlusPanel } from './AsetDigitalPlusPanel';
 import { ExtraBonusPanel, type ExtraBonusFormInput } from './ExtraBonusPanel';
 import { UsersPanel, type CustomerFormInput, type CustomerSummaryRow } from './UsersPanel';
 import { OrdersPanel, SiteSettingsPanel } from './OrdersAndSettingsPanel';
+import { PromptLibrarySection } from '../storefront/PromptLibrarySection';
+import { BankHookSection } from '../storefront/BankHookSection';
+import { AiDirectorySection } from '../storefront/AiDirectorySection';
 
 interface AdminDashboardProps {
   user: User | null;
@@ -132,6 +139,8 @@ interface AdminDashboardProps {
   onOpenCatalog: () => void;
   onOpenTools: () => void;
   onSelectCourse: (course: Course) => void;
+  onSelectProduct: (product: Product) => void;
+  onNavigate: (view: AppView) => void;
 }
 
 const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart3 }> = [
@@ -145,6 +154,9 @@ const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart
   { tab: 'course-access', label: 'Akses Kelas', icon: GraduationCap },
   { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
   { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
+  { tab: 'prompt-library', label: 'Pustaka Prompt AI', icon: Sparkles },
+  { tab: 'bank-hook', label: 'Bank Hook', icon: Flame },
+  { tab: 'ai-directory', label: 'Direktori AI & Tools', icon: Compass },
   { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
   { tab: 'users', label: 'Manajemen Pengguna', icon: Users },
   { tab: 'settings', label: 'Pengaturan Situs', icon: Settings },
@@ -171,6 +183,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
       activeTab !== 'course-access' &&
       activeTab !== 'aset-plus' &&
       activeTab !== 'bonuses' &&
+      activeTab !== 'prompt-library' &&
+      activeTab !== 'bank-hook' &&
+      activeTab !== 'ai-directory' &&
       activeTab !== 'orders'
     ) {
       setActiveTab('access');
@@ -242,6 +257,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
           item.tab === 'course-access' ||
           item.tab === 'aset-plus' ||
           item.tab === 'bonuses' ||
+          item.tab === 'prompt-library' ||
+          item.tab === 'bank-hook' ||
+          item.tab === 'ai-directory' ||
           item.tab === 'orders'
       ).map((item) => (item.tab === 'orders' ? { ...item, label: 'Riwayat Pesanan' } : item));
 
@@ -390,9 +408,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
             activeTab !== 'course-access' &&
             activeTab !== 'aset-plus' &&
             activeTab !== 'bonuses' &&
+            activeTab !== 'prompt-library' &&
+            activeTab !== 'bank-hook' &&
+            activeTab !== 'ai-directory' &&
             activeTab !== 'orders' && (
               <div className="mb-6 bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12]">
-                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Akses Kelas</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat aset digital Anda.
+                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Akses Kelas</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, <strong>Pustaka Prompt AI</strong>, <strong>Bank Hook</strong>, <strong>Direktori AI &amp; Tools</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat aset digital Anda.
               </div>
             )}
 
@@ -525,6 +546,55 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onOpenCatalog={props.onOpenCatalog}
               onOpenTools={props.onOpenTools}
             />
+          )}
+
+          {activeTab === 'prompt-library' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
+                  Pustaka Prompt AI
+                </h2>
+                <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
+                  Koleksi prompt siap pakai dan builder interaktif untuk mempercepat kerja, pemasaran, serta produktivitas bisnis Anda.
+                </p>
+              </div>
+              <PromptLibrarySection
+                products={props.catalogProducts}
+                hasPremiumAccess={props.isAdmin || hasPaidOrder}
+                isSignedIn={Boolean(props.user)}
+                onSignIn={props.onSignIn}
+                onSelectProduct={props.onSelectProduct}
+                onNavigate={props.onNavigate}
+              />
+            </div>
+          )}
+
+          {activeTab === 'bank-hook' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
+                  Bank Hook
+                </h2>
+                <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
+                  Kumpulan template kalimat pembuka iklan dan konten siap salin untuk TikTok, Reels, iklan Meta, dan caption jualan.
+                </p>
+              </div>
+              <BankHookSection />
+            </div>
+          )}
+
+          {activeTab === 'ai-directory' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
+                  Direktori AI &amp; Tools
+                </h2>
+                <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
+                  Jelajahi direktori alat AI dan tools produktivitas pilihan yang telah dikategorikan untuk membantu operasional harian Anda.
+                </p>
+              </div>
+              <AiDirectorySection />
+            </div>
           )}
 
           {activeTab === 'inquiries' && (

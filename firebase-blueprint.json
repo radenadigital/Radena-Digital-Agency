@@ -247,6 +247,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["youtubeUrl", "updatedAt"]
+    },
+    "AsetDigitalPlusOverride": {
+      "title": "AsetDigitalPlusOverride",
+      "description": "Perubahan, item kustom, dan penanda hapus untuk katalog Aset Digital Plus yang dikelola Admin.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["upsert", "delete"] },
+        "subCategory": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "accessUrl": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "maxLength": 60 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "subCategory", "title", "description", "accessUrl", "source", "authorId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -305,6 +322,10 @@
     "/bonuses/{bonusId}": {
       "schema": { "$ref": "#/entities/ExtraBonus" },
       "description": "Menu Extra Bonus untuk pelanggan dan anggota terdaftar (dikelola Admin)."
+    },
+    "/asetDigitalPlus/{assetId}": {
+      "schema": { "$ref": "#/entities/AsetDigitalPlusOverride" },
+      "description": "Item kustom, pembaruan, dan penanda hapus untuk katalog Aset Digital Plus (dikelola Admin)."
     }
   }
 }

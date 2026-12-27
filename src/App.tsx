@@ -1867,6 +1867,16 @@ export function RadenaApp() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onSelectCourse={(c) => setSelectedCourse(c)}
+          onSelectProduct={(p) => setSelectedProduct(p)}
+          onNavigate={(view) => {
+            if (view === 'my-orders') {
+              setRequestedAdminTab('orders');
+              setCurrentView('admin');
+            } else {
+              setCurrentView(view);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }}
         />
       ) : (
         <>

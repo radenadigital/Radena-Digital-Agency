@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
   ArrowRight,
   Check,
   ChevronLeft,
@@ -9,11 +20,16 @@ import {
   ExternalLink,
   FolderArchive,
   Lock,
+  Pencil,
+  Plus,
+  RotateCcw,
   Search,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
 import { isSafeExternalHttpsUrl } from '../../lib/formatters';
+import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 
 interface AsetDigitalPlusItem {
   id: string;
@@ -30,6 +46,30 @@ interface AsetDigitalPlusPayload {
   items: AsetDigitalPlusItem[];
 }
 
+interface AsetDigitalPlusOverride {
+  id: string;
+  action: 'upsert' | 'delete';
+  subCategory: string;
+  title: string;
+  description: string;
+  accessUrl: string;
+  source: string;
+  authorId: string;
+}
+
+interface MergedAsetItem extends AsetDigitalPlusItem {
+  origin: 'base' | 'custom' | 'edited';
+}
+
+interface AsetFormState {
+  title: string;
+  subCategory: string;
+  customSubCategory: string;
+  source: string;
+  accessUrl: string;
+  description: string;
+}
+
 interface AsetDigitalPlusPanelProps {
   user: User;
   isAdmin: boolean;
@@ -38,6 +78,32 @@ interface AsetDigitalPlusPanelProps {
 }
 
 const PAGE_SIZE = 24;
+const CUSTOM_SUBCAT_OPTION = '__custom__';
+const SOURCE_SUGGESTIONS = [
+  'Google Drive',
+  'Canva',
+  'Notion',
+  'Website',
+  'YouTube',
+  'PDF / eBook',
+  'Spreadsheet',
+  'AI Toolkit',
+] as const;
+
+const EMPTY_FORM: AsetFormState = {
+  title: '',
+  subCategory: '',
+  customSubCategory: '',
+  source: 'Google Drive',
+  accessUrl: '',
+  description: '',
+};
+
+function generateCustomAssetId(): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `adp-c-${ts}-${rand}`;
+}
 
 export function AsetDigitalPlusPanel({
   user,
@@ -45,16 +111,40 @@ export function AsetDigitalPlusPanel({
   hasPaidOrder,
   onOpenCatalog,
 }: AsetDigitalPlusPanelProps) {
-  const [data, setData] = useState<AsetDigitalPlusPayload | null>(null);
+  const [baseData, setBaseData] = useState<AsetDigitalPlusPayload | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, AsetDigitalPlusOverride>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [overrideWarning, setOverrideWarning] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+
   const [subCategory, setSubCategory] = useState<string>('Semua');
   const [sourceFilter, setSourceFilter] = useState<string>('Semua');
+  const [originFilter, setOriginFilter] = useState<'all' | 'custom' | 'edited'>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // CRUD Modal State (Admin only)
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<MergedAsetItem | null>(null);
+  const [form, setForm] = useState<AsetFormState>(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Delete confirmation & deleted-items recovery modal
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletedModalOpen, setDeletedModalOpen] = useState(false);
+
   const canAccessLinks = isAdmin || hasPaidOrder;
+
+  const showNotice = (msg: string) => {
+    setNoticeMsg(msg);
+    window.setTimeout(() => {
+      setNoticeMsg((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +152,7 @@ export function AsetDigitalPlusPanel({
     const load = async () => {
       setLoading(true);
       setErrorMsg(null);
+      setOverrideWarning(null);
       try {
         const token = await user.getIdToken();
         const resp = await fetch('/api/member/aset-digital-plus', {
@@ -75,14 +166,45 @@ export function AsetDigitalPlusPanel({
           throw new Error(errBody.error || 'Gagal memuat katalog Aset Digital Plus.');
         }
         const json = (await resp.json()) as AsetDigitalPlusPayload;
-        if (!cancelled) {
-          if (!Array.isArray(json.items) || !Array.isArray(json.subCategories)) {
-            throw new Error('Format data Aset Digital Plus tidak valid.');
-          }
-          setData({
-            ...json,
-            items: json.items.filter((it) => isSafeExternalHttpsUrl(it.accessUrl)),
+        if (!Array.isArray(json.items) || !Array.isArray(json.subCategories)) {
+          throw new Error('Format data Aset Digital Plus tidak valid.');
+        }
+
+        const safeBase: AsetDigitalPlusPayload = {
+          ...json,
+          items: json.items.filter((it) => isSafeExternalHttpsUrl(it.accessUrl)),
+        };
+
+        let nextOverrides: Record<string, AsetDigitalPlusOverride> = {};
+        try {
+          const snap = await getDocs(query(collection(db, 'asetDigitalPlus'), limit(500)));
+          const map: Record<string, AsetDigitalPlusOverride> = {};
+          snap.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (d.action === 'upsert' || d.action === 'delete') {
+              map[docSnap.id] = {
+                id: docSnap.id,
+                action: d.action,
+                subCategory: String(d.subCategory || ''),
+                title: String(d.title || ''),
+                description: String(d.description || ''),
+                accessUrl: String(d.accessUrl || ''),
+                source: String(d.source || ''),
+                authorId: String(d.authorId || ''),
+              };
+            }
           });
+          nextOverrides = map;
+        } catch (err) {
+          console.warn('Aset Digital Plus overrides read skipped:', err);
+          if (!cancelled) {
+            setOverrideWarning('Perubahan kustom dari database belum dapat dimuat saat ini. Menampilkan katalog utama.');
+          }
+        }
+
+        if (!cancelled) {
+          setBaseData(safeBase);
+          setOverrides(nextOverrides);
         }
       } catch (err) {
         if (!cancelled) {
@@ -101,29 +223,113 @@ export function AsetDigitalPlusPanel({
     };
   }, [user]);
 
-  const subCategoryCounts = useMemo(() => {
-    const map: Record<string, number> = { Semua: data?.items.length ?? 0 };
-    if (data) {
-      data.subCategories.forEach((sc) => {
-        map[sc] = 0;
-      });
-      data.items.forEach((it) => {
-        map[it.subCategory] = (map[it.subCategory] || 0) + 1;
-      });
+  const baseItemIds = useMemo(() => {
+    const set = new Set<string>();
+    baseData?.items.forEach((it) => set.add(it.id));
+    return set;
+  }, [baseData]);
+
+  const { mergedItems, deletedBaseItems, allSubCategories, customCount, editedCount } = useMemo(() => {
+    if (!baseData) {
+      return {
+        mergedItems: [] as MergedAsetItem[],
+        deletedBaseItems: [] as AsetDigitalPlusItem[],
+        allSubCategories: [] as string[],
+        customCount: 0,
+        editedCount: 0,
+      };
     }
+
+    const customItems: MergedAsetItem[] = [];
+    const baseMerged: MergedAsetItem[] = [];
+    const deleted: AsetDigitalPlusItem[] = [];
+    let edited = 0;
+
+    // 1. Custom items (in Firestore, not in base JSON)
+    Object.values(overrides).forEach((ov) => {
+      if (!baseItemIds.has(ov.id) && ov.action === 'upsert' && isSafeExternalHttpsUrl(ov.accessUrl)) {
+        customItems.push({
+          id: ov.id,
+          subCategory: ov.subCategory,
+          title: ov.title,
+          description: ov.description,
+          accessUrl: ov.accessUrl,
+          source: ov.source,
+          origin: 'custom',
+        });
+      }
+    });
+    customItems.sort((a, b) => b.id.localeCompare(a.id));
+
+    // 2. Base items with overrides applied
+    baseData.items.forEach((baseItem) => {
+      const ov = overrides[baseItem.id];
+      if (!ov) {
+        baseMerged.push({ ...baseItem, origin: 'base' });
+        return;
+      }
+      if (ov.action === 'delete') {
+        deleted.push(baseItem);
+        return;
+      }
+      if (ov.action === 'upsert' && isSafeExternalHttpsUrl(ov.accessUrl)) {
+        edited += 1;
+        baseMerged.push({
+          id: baseItem.id,
+          subCategory: ov.subCategory || baseItem.subCategory,
+          title: ov.title || baseItem.title,
+          description: ov.description || baseItem.description,
+          accessUrl: ov.accessUrl,
+          source: ov.source || baseItem.source,
+          origin: 'edited',
+        });
+      } else {
+        baseMerged.push({ ...baseItem, origin: 'base' });
+      }
+    });
+
+    const merged = [...customItems, ...baseMerged];
+
+    const subCatSet = new Set<string>(baseData.subCategories);
+    merged.forEach((it) => {
+      if (it.subCategory) subCatSet.add(it.subCategory);
+    });
+
+    return {
+      mergedItems: merged,
+      deletedBaseItems: deleted,
+      allSubCategories: Array.from(subCatSet),
+      customCount: customItems.length,
+      editedCount: edited,
+    };
+  }, [baseData, baseItemIds, overrides]);
+
+  const subCategoryCounts = useMemo(() => {
+    const map: Record<string, number> = { Semua: mergedItems.length };
+    allSubCategories.forEach((sc) => {
+      map[sc] = 0;
+    });
+    mergedItems.forEach((it) => {
+      map[it.subCategory] = (map[it.subCategory] || 0) + 1;
+    });
     return map;
-  }, [data]);
+  }, [allSubCategories, mergedItems]);
+
+  useEffect(() => {
+    if (subCategory !== 'Semua' && !allSubCategories.includes(subCategory)) {
+      setSubCategory('Semua');
+    }
+  }, [allSubCategories, subCategory]);
 
   const sourceOptions = useMemo(() => {
-    if (!data) return ['Semua'];
     const set = new Set<string>();
-    data.items.forEach((it) => {
+    mergedItems.forEach((it) => {
       if (subCategory === 'Semua' || it.subCategory === subCategory) {
         set.add(it.source);
       }
     });
     return ['Semua', ...Array.from(set).sort()];
-  }, [data, subCategory]);
+  }, [mergedItems, subCategory]);
 
   useEffect(() => {
     if (!sourceOptions.includes(sourceFilter)) {
@@ -132,24 +338,24 @@ export function AsetDigitalPlusPanel({
   }, [sourceFilter, sourceOptions]);
 
   const filtered = useMemo(() => {
-    if (!data) return [];
     const q = search.trim().toLowerCase();
-    return data.items.filter((it) => {
+    return mergedItems.filter((it) => {
       const matchSub = subCategory === 'Semua' || it.subCategory === subCategory;
       const matchSrc = sourceFilter === 'Semua' || it.source === sourceFilter;
+      const matchOrigin = originFilter === 'all' || it.origin === originFilter;
       const matchQ =
         !q ||
         it.title.toLowerCase().includes(q) ||
         it.description.toLowerCase().includes(q) ||
         it.subCategory.toLowerCase().includes(q) ||
         it.source.toLowerCase().includes(q);
-      return matchSub && matchSrc && matchQ;
+      return matchSub && matchSrc && matchOrigin && matchQ;
     });
-  }, [data, search, sourceFilter, subCategory]);
+  }, [mergedItems, originFilter, search, sourceFilter, subCategory]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, sourceFilter, subCategory]);
+  }, [originFilter, search, sourceFilter, subCategory]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = useMemo(() => {
@@ -169,6 +375,219 @@ export function AsetDigitalPlusPanel({
     }
   };
 
+  const openCreateModal = () => {
+    setEditingItem(null);
+    const defaultSub =
+      subCategory !== 'Semua'
+        ? subCategory
+        : allSubCategories[0] || 'E-Course & Kelas Video';
+    setForm({
+      ...EMPTY_FORM,
+      subCategory: defaultSub,
+    });
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item: MergedAsetItem) => {
+    setEditingItem(item);
+    const isKnownSub = allSubCategories.includes(item.subCategory);
+    setForm({
+      title: item.title,
+      subCategory: isKnownSub ? item.subCategory : CUSTOM_SUBCAT_OPTION,
+      customSubCategory: isKnownSub ? '' : item.subCategory,
+      source: item.source,
+      accessUrl: item.accessUrl,
+      description: item.description,
+    });
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setFormError('');
+
+    const title = form.title.trim().slice(0, 160);
+    const resolvedSub =
+      form.subCategory === CUSTOM_SUBCAT_OPTION
+        ? form.customSubCategory.trim().slice(0, 80)
+        : form.subCategory.trim().slice(0, 80);
+    const source = form.source.trim().slice(0, 60);
+    const description = form.description.trim().slice(0, 600);
+    const accessUrl = form.accessUrl.trim();
+
+    if (title.length < 2) {
+      setFormError('Judul aset minimal 2 karakter.');
+      return;
+    }
+    if (resolvedSub.length < 2) {
+      setFormError('Sub kategori minimal 2 karakter.');
+      return;
+    }
+    if (source.length < 2) {
+      setFormError('Sumber aset minimal 2 karakter.');
+      return;
+    }
+    if (description.length < 4) {
+      setFormError('Deskripsi aset minimal 4 karakter.');
+      return;
+    }
+    if (!accessUrl || accessUrl.length > 500 || !accessUrl.startsWith('https://') || !isSafeExternalHttpsUrl(accessUrl)) {
+      setFormError('Masukkan tautan akses yang valid (diawali dengan https://, maksimal 500 karakter).');
+      return;
+    }
+
+    const targetId = editingItem ? editingItem.id : generateCustomAssetId();
+    const existingOverride = overrides[targetId];
+    const ref = doc(db, 'asetDigitalPlus', targetId);
+
+    setSaving(true);
+    try {
+      if (existingOverride) {
+        await updateDoc(ref, {
+          action: 'upsert',
+          subCategory: resolvedSub,
+          title,
+          description,
+          accessUrl,
+          source,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          action: 'upsert',
+          subCategory: resolvedSub,
+          title,
+          description,
+          accessUrl,
+          source,
+          authorId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      setOverrides((prev) => ({
+        ...prev,
+        [targetId]: {
+          id: targetId,
+          action: 'upsert',
+          subCategory: resolvedSub,
+          title,
+          description,
+          accessUrl,
+          source,
+          authorId: existingOverride?.authorId || user.uid,
+        },
+      }));
+
+      setModalOpen(false);
+      showNotice(editingItem ? `Aset "${title}" berhasil diperbarui.` : `Aset baru "${title}" berhasil ditambahkan.`);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, existingOverride ? OperationType.UPDATE : OperationType.CREATE, `asetDigitalPlus/${targetId}`);
+      } catch {
+        setFormError('Gagal menyimpan perubahan ke database. Pastikan akun Anda adalah Admin terverifikasi dan aturan keamanan sudah diperbarui.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (item: MergedAsetItem) => {
+    if (!isAdmin) return;
+    setBusyId(item.id);
+    const ref = doc(db, 'asetDigitalPlus', item.id);
+    const isBase = baseItemIds.has(item.id);
+    const existingOverride = overrides[item.id];
+
+    try {
+      if (!isBase) {
+        await deleteDoc(ref);
+        setOverrides((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        showNotice(`Aset kustom "${item.title}" dihapus.`);
+      } else {
+        if (existingOverride) {
+          await updateDoc(ref, {
+            action: 'delete',
+            subCategory: '',
+            title: '',
+            description: '',
+            accessUrl: '',
+            source: '',
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            action: 'delete',
+            subCategory: '',
+            title: '',
+            description: '',
+            accessUrl: '',
+            source: '',
+            authorId: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        setOverrides((prev) => ({
+          ...prev,
+          [item.id]: {
+            id: item.id,
+            action: 'delete',
+            subCategory: '',
+            title: '',
+            description: '',
+            accessUrl: '',
+            source: '',
+            authorId: existingOverride?.authorId || user.uid,
+          },
+        }));
+        showNotice(`Aset "${item.title}" disembunyikan dari katalog (bisa dipulihkan).`);
+      }
+      setConfirmDeleteId(null);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, isBase ? OperationType.WRITE : OperationType.DELETE, `asetDigitalPlus/${item.id}`);
+      } catch {
+        setOverrideWarning('Gagal menghapus aset. Pastikan akun Anda memiliki akses Admin terverifikasi.');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRestoreOverride = async (id: string, title: string, message: string) => {
+    if (!isAdmin) return;
+    setBusyId(id);
+    try {
+      await deleteDoc(doc(db, 'asetDigitalPlus', id));
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      if (editingItem?.id === id) {
+        setModalOpen(false);
+      }
+      showNotice(message || `"${title}" berhasil dipulihkan.`);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `asetDigitalPlus/${id}`);
+      } catch {
+        setOverrideWarning('Gagal memulihkan aset dari database.');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -178,33 +597,94 @@ export function AsetDigitalPlusPanel({
             Aset Digital Plus
           </h2>
           <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
-            Koleksi lengkap e-Course, Audio Series Bisnis, bundle eBook, template bisnis &amp; spreadsheet, desain/slide, video konten, template Islami &amp; kutipan Canva, serta toolkit web &amp; AI GPT. Disajikan rapi per sub kategori tanpa memenuhi etalase utama.
+            Koleksi lengkap e-Course, Audio Series Bisnis, bundle eBook, template bisnis &amp; spreadsheet, desain/slide, video konten, template Islami &amp; kutipan Canva, serta toolkit web &amp; AI GPT.
+            {isAdmin && ' Anda dapat menambah, mengedit, menghapus, dan memulihkan item secara langsung.'}
           </p>
         </div>
-        {!canAccessLinks && (
+
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+          {isAdmin && (
+            <>
+              {deletedBaseItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDeletedModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:border-[#0F2242] hover:text-[#0F2242] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Item Terhapus ({deletedBaseItems.length})
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!baseData}
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah Aset
+              </button>
+            </>
+          )}
+          {!canAccessLinks && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Buka Akses via Katalog
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Notices */}
+      {noticeMsg && (
+        <div className="bg-[#F0FDF4] border border-[#86EFAC] px-4 py-3 text-xs font-medium text-[#166534] flex items-center justify-between gap-3">
+          <span>{noticeMsg}</span>
           <button
             type="button"
-            onClick={onOpenCatalog}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            onClick={() => setNoticeMsg(null)}
+            aria-label="Tutup pemberitahuan"
+            className="text-[#166534] hover:text-[#14532D] cursor-pointer"
           >
-            Buka Akses via Katalog
-            <ArrowRight className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" />
           </button>
-        )}
-      </div>
+        </div>
+      )}
+
+      {overrideWarning && (
+        <div className="bg-[#FEFCE8] border border-[#FDE047] px-4 py-3 text-xs text-[#713F12] flex items-center justify-between gap-3">
+          <span>{overrideWarning}</span>
+          <button
+            type="button"
+            onClick={() => setOverrideWarning(null)}
+            aria-label="Tutup peringatan"
+            className="text-[#713F12] hover:text-[#422006] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
           <p className="text-[11px] sm:text-xs text-[#64748B]">Total Aset Digital</p>
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
-            {data ? data.items.length.toLocaleString('id-ID') : '—'}
+            {baseData ? mergedItems.length.toLocaleString('id-ID') : '—'}
           </p>
+          {isAdmin && baseData && (customCount > 0 || editedCount > 0) && (
+            <p className="text-[11px] text-[#64748B] mt-1">
+              {customCount} kustom · {editedCount} diedit
+            </p>
+          )}
         </div>
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
           <p className="text-[11px] sm:text-xs text-[#64748B]">Sub Kategori</p>
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
-            {data ? data.subCategories.length : '—'}
+            {baseData ? allSubCategories.length : '—'}
           </p>
         </div>
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
@@ -236,14 +716,14 @@ export function AsetDigitalPlusPanel({
       )}
 
       {/* Sub-category Tabs & Filters */}
-      {data && (
+      {baseData && (
         <div className="space-y-3">
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="tablist"
             aria-label="Filter sub kategori Aset Digital Plus"
           >
-            {(['Semua', ...data.subCategories] as const).map((sc) => {
+            {(['Semua', ...allSubCategories] as const).map((sc) => {
               const active = subCategory === sc;
               return (
                 <button
@@ -288,6 +768,20 @@ export function AsetDigitalPlusPanel({
                   </option>
                 ))}
               </select>
+
+              {isAdmin && (customCount > 0 || editedCount > 0) && (
+                <select
+                  aria-label="Filter status item"
+                  value={originFilter}
+                  onChange={(e) => setOriginFilter(e.target.value as 'all' | 'custom' | 'edited')}
+                  className="px-3 py-1.5 text-xs font-semibold bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                >
+                  <option value="all">Semua Item</option>
+                  <option value="custom">Kustom ({customCount})</option>
+                  <option value="edited">Diedit ({editedCount})</option>
+                </select>
+              )}
+
               <span className="text-xs text-[#64748B] ml-1">
                 <strong className="font-mono text-[#0F2242]">{filtered.length}</strong> item
               </span>
@@ -339,6 +833,9 @@ export function AsetDigitalPlusPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {paginated.map((item) => {
               const copied = copiedId === item.id;
+              const isConfirmingDelete = confirmDeleteId === item.id;
+              const isBusy = busyId === item.id;
+
               return (
                 <article
                   key={item.id}
@@ -349,7 +846,13 @@ export function AsetDigitalPlusPanel({
                       <span className="font-semibold text-[#1D4ED8] truncate">
                         {item.subCategory}
                       </span>
-                      <span className="font-mono text-[#64748B] shrink-0">{item.source}</span>
+                      <span className="font-mono text-[#64748B] shrink-0">
+                        {isAdmin && item.origin === 'custom'
+                          ? `Kustom · ${item.source}`
+                          : isAdmin && item.origin === 'edited'
+                            ? `Diedit · ${item.source}`
+                            : item.source}
+                      </span>
                     </div>
                     <h3 className="font-serif text-lg font-semibold text-[#0F172A] leading-snug">
                       {item.title}
@@ -359,7 +862,7 @@ export function AsetDigitalPlusPanel({
                     </p>
                   </div>
 
-                  <div className="px-5 py-3.5 bg-[#F6F8FB] border-t border-[#EEF2F7]">
+                  <div className="px-5 py-3.5 bg-[#F6F8FB] border-t border-[#EEF2F7] space-y-2.5">
                     {canAccessLinks ? (
                       <div className="flex items-center gap-2">
                         <a
@@ -393,6 +896,55 @@ export function AsetDigitalPlusPanel({
                         <Lock className="w-3.5 h-3.5 shrink-0" />
                         Terkunci · Khusus Pembeli
                       </button>
+                    )}
+
+                    {isAdmin && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
+                        {isConfirmingDelete ? (
+                          <div className="flex items-center justify-between gap-2 w-full">
+                            <span className="text-[11px] font-medium text-[#991B1B]">
+                              {item.origin === 'custom' ? 'Hapus permanen?' : 'Sembunyikan item?'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1 text-[11px] font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDelete(item)}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                              >
+                                {isBusy ? 'Menghapus...' : 'Ya, Hapus'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1D4ED8] hover:text-[#0F2242] transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#B91C1C] hover:text-[#7F1D1D] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Hapus
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
                 </article>
@@ -447,6 +999,268 @@ export function AsetDigitalPlusPanel({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Create / Edit Modal (Admin only) */}
+      {isAdmin && modalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0A1628]/70 flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="adp-modal-title"
+        >
+          <div className="bg-white border border-[#2563EB]/40 w-full max-w-xl shadow-2xl overflow-hidden my-8">
+            <div className="triad-rule w-full" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between gap-4">
+              <h3 id="adp-modal-title" className="font-serif text-xl font-semibold">
+                {editingItem ? 'Edit Aset Digital Plus' : 'Tambah Aset Digital Plus'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                aria-label="Tutup modal"
+                className="text-[#CBD5E1] hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSave(e)} className="p-6 space-y-4">
+              {formError && (
+                <div className="bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                  {formError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="adp-title" className="block text-xs font-semibold text-[#0F172A]">
+                  Judul Aset *
+                </label>
+                <input
+                  id="adp-title"
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={form.title}
+                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+                  placeholder="Contoh: Bundle 100 Template Konten UMKM"
+                  className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="adp-subcat" className="block text-xs font-semibold text-[#0F172A]">
+                    Sub Kategori *
+                  </label>
+                  <select
+                    id="adp-subcat"
+                    value={form.subCategory}
+                    onChange={(e) => setForm((prev) => ({ ...prev, subCategory: e.target.value }))}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  >
+                    {allSubCategories.map((sc) => (
+                      <option key={sc} value={sc}>
+                        {sc}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_SUBCAT_OPTION}>+ Sub Kategori Baru...</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="adp-source-input" className="block text-xs font-semibold text-[#0F172A]">
+                    Sumber *
+                  </label>
+                  <input
+                    id="adp-source-input"
+                    type="text"
+                    required
+                    maxLength={60}
+                    list="adp-source-list"
+                    value={form.source}
+                    onChange={(e) => setForm((prev) => ({ ...prev, source: e.target.value }))}
+                    placeholder="Google Drive / Canva / Notion"
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <datalist id="adp-source-list">
+                    {SOURCE_SUGGESTIONS.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              {form.subCategory === CUSTOM_SUBCAT_OPTION && (
+                <div className="space-y-1.5">
+                  <label htmlFor="adp-custom-subcat" className="block text-xs font-semibold text-[#0F172A]">
+                    Nama Sub Kategori Baru *
+                  </label>
+                  <input
+                    id="adp-custom-subcat"
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={form.customSubCategory}
+                    onChange={(e) => setForm((prev) => ({ ...prev, customSubCategory: e.target.value }))}
+                    placeholder="Contoh: Asset 3D & Ilustrasi"
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="adp-url" className="block text-xs font-semibold text-[#0F172A]">
+                  Tautan Akses (HTTPS) *
+                </label>
+                <input
+                  id="adp-url"
+                  type="url"
+                  required
+                  maxLength={500}
+                  value={form.accessUrl}
+                  onChange={(e) => setForm((prev) => ({ ...prev, accessUrl: e.target.value }))}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="adp-desc" className="block text-xs font-semibold text-[#0F172A]">
+                  Deskripsi Singkat *
+                </label>
+                <textarea
+                  id="adp-desc"
+                  rows={3}
+                  required
+                  maxLength={600}
+                  value={form.description}
+                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="Jelaskan isi atau manfaat aset ini bagi pembeli..."
+                  className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none resize-y"
+                />
+                <p className="text-[11px] text-[#64748B] text-right font-mono">
+                  {form.description.length}/600
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  {editingItem && editingItem.origin === 'edited' && (
+                    <button
+                      type="button"
+                      disabled={busyId === editingItem.id || saving}
+                      onClick={() =>
+                        void handleRestoreOverride(
+                          editingItem.id,
+                          editingItem.title,
+                          `Aset "${editingItem.title}" dikembalikan ke data katalog asli.`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#CBD5E1] text-[#334155] hover:border-[#0F2242] hover:text-[#0F2242] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset ke Asli
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="px-4 py-2 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-5 py-2 text-xs font-bold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                  >
+                    {saving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Tambahkan Aset'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Deleted Base Items Recovery Modal (Admin only) */}
+      {isAdmin && deletedModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0A1628]/70 flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="adp-deleted-title"
+        >
+          <div className="bg-white border border-[#2563EB]/40 w-full max-w-xl shadow-2xl overflow-hidden my-8">
+            <div className="triad-rule w-full" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between gap-4">
+              <h3 id="adp-deleted-title" className="font-serif text-xl font-semibold">
+                Item Katalog Terhapus ({deletedBaseItems.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeletedModalOpen(false)}
+                aria-label="Tutup modal item terhapus"
+                className="text-[#CBD5E1] hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 max-h-[60vh] overflow-y-auto space-y-3">
+              {deletedBaseItems.length === 0 ? (
+                <p className="text-sm text-[#64748B] text-center py-6">
+                  Tidak ada item katalog utama yang sedang disembunyikan.
+                </p>
+              ) : (
+                deletedBaseItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="border border-[#D9E1EC] p-4 flex items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-[#1D4ED8] truncate">
+                        {item.subCategory} · <span className="font-mono text-[#64748B]">{item.source}</span>
+                      </p>
+                      <p className="text-sm font-semibold text-[#0F172A] truncate mt-0.5">
+                        {item.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() =>
+                        void handleRestoreOverride(
+                          item.id,
+                          item.title,
+                          `Aset "${item.title}" berhasil dipulihkan ke katalog.`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#1D4ED8] hover:text-white disabled:opacity-50 shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Pulihkan
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-[#F6F8FB] border-t border-[#E2E8F0] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDeletedModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

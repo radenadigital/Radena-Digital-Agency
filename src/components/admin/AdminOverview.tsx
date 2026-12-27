@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Database, Download, FileText, Package, TrendingUp, Users } from 'lucide-react';
+import { Database, Download, FileText, Package, ShoppingBag, TrendingUp, Users } from 'lucide-react';
 import type { AdminTab, AnalyticsSummary, Article, Order, Product, UserProfile } from '../../types/cms';
 import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS, formatCompactIDR, formatIDR } from '../../lib/formatters';
 
@@ -102,7 +102,7 @@ export function AdminOverview({
       </div>
 
       {/* KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <div className="bg-white border border-[#D9E1EC] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs text-[#64748B]">
             <span>Total Pendapatan</span>
@@ -141,14 +141,31 @@ export function AdminOverview({
           className="text-left bg-white border border-[#D9E1EC] hover:border-[#EAB308] p-5 space-y-2 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#64748B]">
-            <span>Produk &amp; Artikel</span>
-            <FileText className="w-4 h-4 text-[#A16207]" />
+            <span>Produk</span>
+            <ShoppingBag className="w-4 h-4 text-[#A16207]" />
           </div>
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#A16207]">
-            {products.length + articles.length}
+            {products.length}
           </p>
           <p className="text-xs text-[#64748B] tabular-nums">
-            {publishedProducts} produk · {publishedArticles} artikel terbit
+            {publishedProducts} terbit · {Math.max(0, products.length - publishedProducts)} draf
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeTab('articles')}
+          className="text-left bg-white border border-[#D9E1EC] hover:border-[#2563EB] p-5 space-y-2 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs text-[#64748B]">
+            <span>Artikel</span>
+            <FileText className="w-4 h-4 text-[#1D4ED8]" />
+          </div>
+          <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8]">
+            {articles.length}
+          </p>
+          <p className="text-xs text-[#64748B] tabular-nums">
+            {publishedArticles} terbit · {Math.max(0, articles.length - publishedArticles)} draf
           </p>
         </button>
 

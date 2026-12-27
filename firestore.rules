@@ -366,6 +366,36 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAsetDigitalPlusOverride(data) {
+      return data.keys().hasAll([
+          'action', 'subCategory', 'title', 'description',
+          'accessUrl', 'source', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'action', 'subCategory', 'title', 'description',
+          'accessUrl', 'source', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.action in ['upsert', 'delete'] &&
+        data.subCategory is string && data.subCategory.size() <= 80 &&
+        data.title is string && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 600 &&
+        isSafeAccessUrl(data.accessUrl) &&
+        data.source is string && data.source.size() <= 60 &&
+        (
+          data.action == 'delete' || (
+            data.subCategory.size() >= 2 &&
+            data.title.size() >= 2 &&
+            data.description.size() >= 4 &&
+            data.source.size() >= 2 &&
+            data.accessUrl.size() >= 10 &&
+            data.accessUrl.matches('^https://.*')
+          )
+        ) &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection rules ----
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isEditorOrAdmin());
@@ -655,6 +685,28 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
       allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isAdmin();
+    }
+
+    match /asetDigitalPlus/{assetId} {
+      // Signed-in members load custom/edited/deleted overrides to merge with the curated catalog; Admin only writes
+      allow get: if isValidId(assetId) && (isAdmin() || (isSignedIn() && existing().action in ['upsert', 'delete']));
+      allow list: if isAdmin() || (isSignedIn() && existing().action in ['upsert', 'delete']);
+      allow create: if isSignedIn() && isVerified() && isValidId(assetId) &&
+        isAdmin() &&
+        isValidAsetDigitalPlusOverride(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerified() && isValidId(assetId) &&
+        isAdmin() &&
+        isValidAsetDigitalPlusOverride(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'action', 'subCategory', 'title', 'description', 'accessUrl', 'source', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(assetId) && isAdmin();
     }
   }
 }
