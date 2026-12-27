@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  ArrowLeft,
   BarChart3,
   Compass,
   FileText,
@@ -9,6 +8,9 @@ import {
   FolderArchive,
   Gift,
   GraduationCap,
+  HardDriveDownload,
+  Home,
+  ImagePlus,
   Inbox,
   KeyRound,
   LogOut,
@@ -43,6 +45,7 @@ import type {
 } from '../../types/cms';
 import { ROLE_LABELS } from '../../lib/formatters';
 import { AdminOverview } from './AdminOverview';
+import { MemberOverviewPanel } from './MemberOverviewPanel';
 import { ProductCmsPanel, type ProductFormInput } from './ProductCmsPanel';
 import { CourseCmsPanel, type CourseFormInput } from './CourseCmsPanel';
 import { ArticleCmsPanel, type ArticleFormInput } from './ArticleCmsPanel';
@@ -54,6 +57,8 @@ import { AsetDigitalPlusPanel } from './AsetDigitalPlusPanel';
 import { ExtraBonusPanel, type ExtraBonusFormInput } from './ExtraBonusPanel';
 import { UsersPanel, type CustomerFormInput, type CustomerSummaryRow } from './UsersPanel';
 import { OrdersPanel, SiteSettingsPanel } from './OrdersAndSettingsPanel';
+import { BackupExportPanel } from './BackupExportPanel';
+import { PromoStudioPanel } from './PromoStudioPanel';
 import { PromptLibrarySection } from '../storefront/PromptLibrarySection';
 import { BankHookSection } from '../storefront/BankHookSection';
 import { AiDirectorySection } from '../storefront/AiDirectorySection';
@@ -143,27 +148,103 @@ interface AdminDashboardProps {
   onNavigate: (view: AppView) => void;
 }
 
-const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart3 }> = [
-  { tab: 'overview', label: 'Statistik Penjualan', icon: BarChart3 },
-  { tab: 'products', label: 'CMS Produk', icon: Package },
-  { tab: 'courses', label: 'CMS Kelas', icon: PlayCircle },
-  { tab: 'articles', label: 'CMS Artikel', icon: FileText },
-  { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
-  { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
-  { tab: 'access', label: 'Akses Produk', icon: KeyRound },
-  { tab: 'course-access', label: 'Akses Kelas', icon: GraduationCap },
-  { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
-  { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
-  { tab: 'prompt-library', label: 'Pustaka Prompt AI', icon: Sparkles },
-  { tab: 'bank-hook', label: 'Bank Hook', icon: Flame },
-  { tab: 'ai-directory', label: 'Direktori AI & Tools', icon: Compass },
-  { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
-  { tab: 'users', label: 'Manajemen Pengguna', icon: Users },
-  { tab: 'settings', label: 'Pengaturan Situs', icon: Settings },
+interface SidebarNavItem {
+  tab: AdminTab;
+  label: string;
+  icon: typeof BarChart3;
+}
+
+interface SidebarSection {
+  title: string;
+  items: SidebarNavItem[];
+}
+
+const ADMIN_SIDEBAR_SECTIONS: SidebarSection[] = [
+  {
+    title: 'Ringkasan & Konten',
+    items: [
+      { tab: 'overview', label: 'Statistik Penjualan', icon: BarChart3 },
+      { tab: 'products', label: 'CMS Produk', icon: Package },
+      { tab: 'courses', label: 'CMS Kelas', icon: PlayCircle },
+      { tab: 'articles', label: 'CMS Artikel', icon: FileText },
+    ],
+  },
+  {
+    title: 'Transaksi & Pelanggan',
+    items: [
+      { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
+      { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
+      { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
+      { tab: 'users', label: 'Manajemen Pengguna', icon: Users },
+    ],
+  },
+  {
+    title: 'Aset & Bonus',
+    items: [
+      { tab: 'access', label: 'Akses Produk', icon: KeyRound },
+      { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
+      { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
+    ],
+  },
+  {
+    title: 'Tools & Referensi',
+    items: [
+      { tab: 'prompt-library', label: 'Pustaka Prompt AI', icon: Sparkles },
+      { tab: 'bank-hook', label: 'Bank Hook', icon: Flame },
+      { tab: 'ai-directory', label: 'Direktori AI & Tools', icon: Compass },
+    ],
+  },
+  {
+    title: 'Konfigurasi',
+    items: [
+      { tab: 'promo-studio', label: 'Studio Promosi', icon: ImagePlus },
+      { tab: 'backup', label: 'Backup & Ekspor', icon: HardDriveDownload },
+      { tab: 'settings', label: 'Pengaturan Situs', icon: Settings },
+    ],
+  },
 ];
 
+const MEMBER_SIDEBAR_SECTIONS: SidebarSection[] = [
+  {
+    title: 'Beranda',
+    items: [{ tab: 'member-home', label: 'Ringkasan Akun', icon: Home }],
+  },
+  {
+    title: 'Aset & Pembelian',
+    items: [
+      { tab: 'access', label: 'Akses Produk', icon: KeyRound },
+      { tab: 'course-access', label: 'Akses Kelas', icon: GraduationCap },
+      { tab: 'aset-plus', label: 'Aset Digital Plus', icon: FolderArchive },
+      { tab: 'bonuses', label: 'Extra Bonus', icon: Gift },
+      { tab: 'orders', label: 'Riwayat Pesanan', icon: ShoppingCart },
+    ],
+  },
+  {
+    title: 'Tools & Referensi',
+    items: [
+      { tab: 'prompt-library', label: 'Pustaka Prompt AI', icon: Sparkles },
+      { tab: 'bank-hook', label: 'Bank Hook', icon: Flame },
+      { tab: 'ai-directory', label: 'Direktori AI & Tools', icon: Compass },
+    ],
+  },
+];
+
+const MEMBER_ALLOWED_TABS = new Set<AdminTab>([
+  'member-home',
+  'access',
+  'course-access',
+  'aset-plus',
+  'bonuses',
+  'prompt-library',
+  'bank-hook',
+  'ai-directory',
+  'orders',
+]);
+
 export function AdminDashboard(props: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>(props.initialTab || 'overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(
+    props.initialTab || (props.canEditCms ? 'overview' : 'member-home')
+  );
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   // Jump directly to a requested tab (e.g., Riwayat Pesanan from checkout or /pesanan)
@@ -174,21 +255,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
     }
   }, [props.initialTab, props.onClearInitialTab]);
 
-  // Keep customers/members focused on their personal product access, aset plus, bonuses & orders tabs
+  // Keep customers/members focused on their personal member tabs
   useEffect(() => {
     if (!props.authReady || !props.user) return;
-    if (
-      !props.canEditCms &&
-      activeTab !== 'access' &&
-      activeTab !== 'course-access' &&
-      activeTab !== 'aset-plus' &&
-      activeTab !== 'bonuses' &&
-      activeTab !== 'prompt-library' &&
-      activeTab !== 'bank-hook' &&
-      activeTab !== 'ai-directory' &&
-      activeTab !== 'orders'
-    ) {
-      setActiveTab('access');
+    if (!props.canEditCms && !MEMBER_ALLOWED_TABS.has(activeTab)) {
+      setActiveTab('member-home');
     }
   }, [activeTab, props.authReady, props.canEditCms, props.user]);
 
@@ -249,19 +320,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
 
   const hasPaidOrder = props.orders.some((o) => o.status === 'paid' || o.status === 'completed');
 
-  const visibleSidebarItems = props.canEditCms
-    ? SIDEBAR_ITEMS.filter((item) => item.tab !== 'course-access')
-    : SIDEBAR_ITEMS.filter(
-        (item) =>
-          item.tab === 'access' ||
-          item.tab === 'course-access' ||
-          item.tab === 'aset-plus' ||
-          item.tab === 'bonuses' ||
-          item.tab === 'prompt-library' ||
-          item.tab === 'bank-hook' ||
-          item.tab === 'ai-directory' ||
-          item.tab === 'orders'
-      ).map((item) => (item.tab === 'orders' ? { ...item, label: 'Riwayat Pesanan' } : item));
+  const visibleSidebarSections = props.canEditCms
+    ? ADMIN_SIDEBAR_SECTIONS
+    : MEMBER_SIDEBAR_SECTIONS;
+
+  const visibleSidebarItems = visibleSidebarSections.flatMap((section) => section.items);
 
   const currentTabMeta =
     visibleSidebarItems.find((i) => i.tab === activeTab) || visibleSidebarItems[0];
@@ -293,71 +356,62 @@ export function AdminDashboard(props: AdminDashboardProps) {
         </button>
       </div>
 
-      <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto" aria-label="Navigasi dashboard">
-        {visibleSidebarItems.map(({ tab, label, icon: Icon }) => {
-          const active = activeTab === tab;
-          const badgeCount =
-            tab === 'inquiries'
-              ? props.inquiries.filter((i) => i.status === 'new').length
-              : tab === 'access' && !props.canEditCms
-              ? props.orders.filter(
-                  (o) =>
-                    (o.status === 'paid' || o.status === 'completed') &&
-                    Boolean(o.deliveryUrl && o.deliveryUrl.startsWith('https://'))
-                ).length
-              : tab === 'course-access' && !props.canEditCms
-              ? props.hasCourseAccess
-                ? props.catalogCourses.filter((c) => c.status === 'published').length
-                : 0
-              : tab === 'bonuses' && !props.canEditCms
-              ? props.bonuses.filter(
-                  (b) => b.status === 'active' && (b.audience === 'all' || hasPaidOrder)
-                ).length
-              : 0;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => handleSelectTab(tab)}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer text-left ${
-                active
-                  ? 'bg-[#B91C1C] text-white border border-[#FACC15]/70'
-                  : 'text-[#CBD5E1] border border-transparent hover:bg-[#163366] hover:text-white'
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FACC15]' : 'text-[#93C5FD]'}`} />
-              <span className="truncate flex-1">{label}</span>
-              {badgeCount > 0 && (
-                <span className="font-mono tabular-nums text-[11px] font-bold px-1.5 py-0.5 bg-[#FACC15] text-[#0A1628] shrink-0">
-                  {badgeCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Navigasi dashboard">
+        {visibleSidebarSections.map((section) => (
+          <div key={section.title} className="space-y-1">
+            <p className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]/80">
+              {section.title}
+            </p>
+            {section.items.map(({ tab, label, icon: Icon }) => {
+              const active = activeTab === tab;
+              const badgeCount =
+                tab === 'inquiries'
+                  ? props.inquiries.filter((i) => i.status === 'new').length
+                  : tab === 'access' && !props.canEditCms
+                  ? props.orders.filter(
+                      (o) =>
+                        (o.status === 'paid' || o.status === 'completed') &&
+                        Boolean(o.deliveryUrl && o.deliveryUrl.startsWith('https://'))
+                    ).length
+                  : tab === 'course-access' && !props.canEditCms
+                  ? props.hasCourseAccess
+                    ? props.catalogCourses.filter((c) => c.status === 'published').length
+                    : 0
+                  : tab === 'bonuses' && !props.canEditCms
+                  ? props.bonuses.filter(
+                      (b) => b.status === 'active' && (b.audience === 'all' || hasPaidOrder)
+                    ).length
+                  : 0;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => handleSelectTab(tab)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer text-left ${
+                    active
+                      ? 'bg-[#B91C1C] text-white border border-[#FACC15]/70'
+                      : 'text-[#CBD5E1] border border-transparent hover:bg-[#163366] hover:text-white'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FACC15]' : 'text-[#93C5FD]'}`} />
+                  <span className="truncate flex-1">{label}</span>
+                  {badgeCount > 0 && (
+                    <span className="font-mono tabular-nums text-[11px] font-bold px-1.5 py-0.5 bg-[#FACC15] text-[#0A1628] shrink-0">
+                      {badgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
-      <div className="p-4 border-t border-[#2563EB]/25 space-y-3 bg-[#0A1628]/40">
+      <div className="p-4 border-t border-[#2563EB]/25 bg-[#0A1628]/40">
         <div className="px-2">
           <p className="text-xs font-medium text-white truncate">{props.user?.displayName || 'Pengguna'}</p>
           <p className="text-[11px] font-mono text-[#94A3B8] truncate">{props.user?.email}</p>
         </div>
-        <button
-          type="button"
-          onClick={props.onBackToSite}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#E2E8F0] hover:text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Lihat Situs Publik
-        </button>
-        <button
-          type="button"
-          onClick={() => void props.onSignOut()}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#FACC15] hover:text-white hover:bg-[#B91C1C]/80 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Keluar
-        </button>
       </div>
     </div>
   );
@@ -413,19 +467,23 @@ export function AdminDashboard(props: AdminDashboardProps) {
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
-          {!props.canEditCms &&
-            activeTab !== 'access' &&
-            activeTab !== 'course-access' &&
-            activeTab !== 'aset-plus' &&
-            activeTab !== 'bonuses' &&
-            activeTab !== 'prompt-library' &&
-            activeTab !== 'bank-hook' &&
-            activeTab !== 'ai-directory' &&
-            activeTab !== 'orders' && (
-              <div className="mb-6 bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12]">
-                Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu <strong>Akses Produk</strong>, <strong>Akses Kelas</strong>, <strong>Aset Digital Plus</strong>, <strong>Extra Bonus</strong>, <strong>Pustaka Prompt AI</strong>, <strong>Bank Hook</strong>, <strong>Direktori AI &amp; Tools</strong>, atau <strong>Riwayat Pesanan</strong> untuk melihat aset digital Anda.
-              </div>
-            )}
+          {!props.canEditCms && !MEMBER_ALLOWED_TABS.has(activeTab) && (
+            <div className="mb-6 bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12]">
+              Akun Anda saat ini memiliki peran <strong>{ROLE_LABELS[props.userRole]}</strong>. Gunakan menu di sidebar kiri untuk mengakses produk, kelas, bonus, dan tools Anda.
+            </div>
+          )}
+
+          {activeTab === 'member-home' && (
+            <MemberOverviewPanel
+              displayName={props.user.displayName || 'Sahabat'}
+              orders={props.orders}
+              courses={props.catalogCourses}
+              bonuses={props.bonuses}
+              hasCourseAccess={props.hasCourseAccess}
+              onChangeTab={handleSelectTab}
+              onOpenCatalog={props.onOpenCatalog}
+            />
+          )}
 
           {activeTab === 'overview' && (
             <AdminOverview
@@ -538,6 +596,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               user={props.user}
               isAdmin={props.isAdmin}
               hasPaidOrder={hasPaidOrder}
+              hasCourseAccess={props.hasCourseAccess}
               onOpenCatalog={props.onOpenCatalog}
             />
           )}
@@ -629,6 +688,32 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onDeleteUser={props.onDeleteUser}
               onSaveCustomer={props.onSaveCustomer}
               onExportCustomersCsv={props.onExportCustomersCsv}
+            />
+          )}
+
+          {activeTab === 'promo-studio' && (
+            <PromoStudioPanel
+              products={props.products.length > 0 ? props.products : props.catalogProducts}
+              courses={props.courses.length > 0 ? props.courses : props.catalogCourses}
+              articles={props.articles}
+              settings={props.settings}
+              onNotify={props.onNotify}
+            />
+          )}
+
+          {activeTab === 'backup' && (
+            <BackupExportPanel
+              isAdmin={props.isAdmin}
+              settings={props.settings}
+              products={props.products}
+              courses={props.courses}
+              articles={props.articles}
+              coupons={props.coupons}
+              bonuses={props.bonuses}
+              ordersCount={props.orders.length}
+              inquiriesCount={props.inquiries.length}
+              usersCount={props.users.length}
+              onNotify={props.onNotify}
             />
           )}
 

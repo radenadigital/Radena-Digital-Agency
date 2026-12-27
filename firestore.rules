@@ -688,9 +688,9 @@ service cloud.firestore {
     }
 
     match /asetDigitalPlus/{assetId} {
-      // Signed-in members load custom/edited/deleted overrides to merge with the curated catalog; Admin only writes
-      allow get: if isValidId(assetId) && (isAdmin() || (isSignedIn() && existing().action in ['upsert', 'delete']));
-      allow list: if isAdmin() || (isSignedIn() && existing().action in ['upsert', 'delete']);
+      // Restricted strictly to verified Admin or paid buyers with active /courseAccess/{uid}
+      allow get: if isValidId(assetId) && (isAdmin() || hasCourseAccess());
+      allow list: if isAdmin() || hasCourseAccess();
       allow create: if isSignedIn() && isVerified() && isValidId(assetId) &&
         isAdmin() &&
         isValidAsetDigitalPlusOverride(incoming()) &&

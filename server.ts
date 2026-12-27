@@ -449,16 +449,65 @@ const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 let cachedCerts: { map: Record<string, string>; expiresAt: number } | null = null;
-let cachedProjectId: string | null = null;
+let cachedFirebaseCfg: { projectId: string; databaseId: string } | null = null;
 
-function getFirebaseProjectId(): string {
-  if (cachedProjectId) return cachedProjectId;
+function getFirebaseConfig(): { projectId: string; databaseId: string } {
+  if (cachedFirebaseCfg) return cachedFirebaseCfg;
   const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
   const raw = fs.readFileSync(cfgPath, 'utf8');
-  const cfg = JSON.parse(raw) as { projectId?: string };
+  const cfg = JSON.parse(raw) as { projectId?: string; firestoreDatabaseId?: string };
   if (!cfg.projectId) throw new Error('Missing Firebase projectId in firebase-applet-config.json');
-  cachedProjectId = cfg.projectId;
-  return cachedProjectId;
+  cachedFirebaseCfg = {
+    projectId: cfg.projectId,
+    databaseId: cfg.firestoreDatabaseId || '(default)',
+  };
+  return cachedFirebaseCfg;
+}
+
+function getFirebaseProjectId(): string {
+  return getFirebaseConfig().projectId;
+}
+
+async function firestoreGetWithToken(
+  token: string,
+  docPath: string
+): Promise<{ exists: boolean; fields?: Record<string, { booleanValue?: boolean; stringValue?: string }> }> {
+  const { projectId, databaseId } = getFirebaseConfig();
+  const safePath = docPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/${safePath}`;
+  const resp = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (resp.status === 404 || resp.status === 403) {
+    return { exists: false };
+  }
+  if (!resp.ok) {
+    throw new Error(`Firestore check failed (${resp.status})`);
+  }
+  const body = (await resp.json()) as {
+    fields?: Record<string, { booleanValue?: boolean; stringValue?: string }>;
+  };
+  return { exists: true, fields: body.fields };
+}
+
+async function hasPaidOrAdminAccess(
+  token: string,
+  decoded: { email?: string; email_verified?: boolean; sub?: string }
+): Promise<boolean> {
+  if (!decoded.sub) return false;
+  if (decoded.email_verified && decoded.email === ADMIN_EMAIL) return true;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(decoded.sub)) return false;
+
+  const [adminDoc, accessDoc] = await Promise.all([
+    firestoreGetWithToken(token, `admins/${decoded.sub}`),
+    firestoreGetWithToken(token, `courseAccess/${decoded.sub}`),
+  ]);
+  if (adminDoc.exists) return true;
+  if (accessDoc.exists && accessDoc.fields?.active?.booleanValue === true) return true;
+  return false;
 }
 
 async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
@@ -573,6 +622,21 @@ app.post('/api/member/aset-digital-plus', async (req: Request, res: Response) =>
 
   if (!decoded.sub) {
     res.status(401).json({ error: 'Identitas akun tidak ditemukan.' });
+    return;
+  }
+
+  let allowed = false;
+  try {
+    allowed = await hasPaidOrAdminAccess(token, decoded);
+  } catch {
+    res.status(503).json({ error: 'Gagal memverifikasi status akses pembelian. Coba lagi sebentar.' });
+    return;
+  }
+
+  if (!allowed) {
+    res.status(403).json({
+      error: 'Aset Digital Plus hanya terbuka bagi pembeli yang memiliki minimal 1 pesanan berstatus Dibayar atau Selesai.',
+    });
     return;
   }
 

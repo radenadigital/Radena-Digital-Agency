@@ -237,6 +237,7 @@ export type AppView =
   | 'admin';
 export type AdminTab =
   | 'overview'
+  | 'member-home'
   | 'products'
   | 'courses'
   | 'articles'
@@ -251,4 +252,6 @@ export type AdminTab =
   | 'ai-directory'
   | 'inquiries'
   | 'users'
-  | 'settings';
+  | 'settings'
+  | 'backup'
+  | 'promo-studio';

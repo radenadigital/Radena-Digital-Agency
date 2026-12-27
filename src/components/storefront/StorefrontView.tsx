@@ -467,7 +467,7 @@ export function StorefrontView({
 
               {isPreviewData && (
                 <p className="text-xs text-[#64748B]">
-                  Menampilkan katalog kurasi awal. Masuk ke Dashboard Admin untuk mengelola produk dan artikel secara langsung.
+                  Menampilkan katalog kurasi awal. Masuk ke Dashboard untuk mengelola produk dan artikel secara langsung.
                 </p>
               )}
 
@@ -595,7 +595,7 @@ export function StorefrontView({
                       onClick={() => onNavigate('admin')}
                       className="text-sm font-semibold text-[#B91C1C] hover:text-[#0F2242] border-b-2 border-[#FACC15] pb-0.5 transition-colors cursor-pointer"
                     >
-                      Buka Panel Pengelola CMS
+                      Masuk Dashboard
                     </button>
                   </div>
                 </div>
@@ -975,9 +975,6 @@ export function StorefrontView({
             </button>
             <button type="button" onClick={() => onNavigate('articles')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Artikel
-            </button>
-            <button type="button" onClick={() => onNavigate('my-orders')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
-              Pesanan Saya
             </button>
             <button type="button" onClick={() => onNavigate('about')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Tentang

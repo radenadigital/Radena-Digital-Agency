@@ -74,6 +74,7 @@ interface AsetDigitalPlusPanelProps {
   user: User;
   isAdmin: boolean;
   hasPaidOrder: boolean;
+  hasCourseAccess?: boolean;
   onOpenCatalog: () => void;
 }
 
@@ -109,6 +110,7 @@ export function AsetDigitalPlusPanel({
   user,
   isAdmin,
   hasPaidOrder,
+  hasCourseAccess = false,
   onOpenCatalog,
 }: AsetDigitalPlusPanelProps) {
   const [baseData, setBaseData] = useState<AsetDigitalPlusPayload | null>(null);
@@ -137,7 +139,9 @@ export function AsetDigitalPlusPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deletedModalOpen, setDeletedModalOpen] = useState(false);
 
-  const canAccessLinks = isAdmin || hasPaidOrder;
+  const [serverDenied, setServerDenied] = useState(false);
+
+  const canAccessLinks = isAdmin || hasCourseAccess || hasPaidOrder;
 
   const showNotice = (msg: string) => {
     setNoticeMsg(msg);
@@ -147,12 +151,23 @@ export function AsetDigitalPlusPanel({
   };
 
   useEffect(() => {
+    if (!canAccessLinks) {
+      setBaseData(null);
+      setOverrides({});
+      setErrorMsg(null);
+      setOverrideWarning(null);
+      setServerDenied(false);
+      setLoading(false);
+      return;
+    }
+
     let cancelled = false;
 
     const load = async () => {
       setLoading(true);
       setErrorMsg(null);
       setOverrideWarning(null);
+      setServerDenied(false);
       try {
         const token = await user.getIdToken();
         const resp = await fetch('/api/member/aset-digital-plus', {
@@ -163,6 +178,14 @@ export function AsetDigitalPlusPanel({
         });
         if (!resp.ok) {
           const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
+          if (resp.status === 403) {
+            if (!cancelled) {
+              setServerDenied(true);
+              setBaseData(null);
+              setOverrides({});
+            }
+            return;
+          }
           throw new Error(errBody.error || 'Gagal memuat katalog Aset Digital Plus.');
         }
         const json = (await resp.json()) as AsetDigitalPlusPayload;
@@ -221,7 +244,7 @@ export function AsetDigitalPlusPanel({
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [canAccessLinks, user]);
 
   const baseItemIds = useMemo(() => {
     const set = new Set<string>();
@@ -626,16 +649,6 @@ export function AsetDigitalPlusPanel({
               </button>
             </>
           )}
-          {!canAccessLinks && (
-            <button
-              type="button"
-              onClick={onOpenCatalog}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Buka Akses via Katalog
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -668,50 +681,32 @@ export function AsetDigitalPlusPanel({
         </div>
       )}
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Total Aset Digital</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
-            {baseData ? mergedItems.length.toLocaleString('id-ID') : '—'}
-          </p>
-          {isAdmin && baseData && (customCount > 0 || editedCount > 0) && (
-            <p className="text-[11px] text-[#64748B] mt-1">
-              {customCount} kustom · {editedCount} diedit
+      {canAccessLinks && !serverDenied && (
+        <div className="grid grid-cols-3 gap-4">
+          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+            <p className="text-[11px] sm:text-xs text-[#64748B]">Total Aset Digital</p>
+            <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
+              {baseData ? mergedItems.length.toLocaleString('id-ID') : '—'}
             </p>
-          )}
-        </div>
-        <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Sub Kategori</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
-            {baseData ? allSubCategories.length : '—'}
-          </p>
-        </div>
-        <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Status Akses</p>
-          <p
-            className={`text-sm sm:text-base font-semibold mt-2 inline-flex items-center gap-1.5 ${
-              canAccessLinks ? 'text-[#15803D]' : 'text-[#A16207]'
-            }`}
-          >
-            {canAccessLinks ? (
-              <>
-                <Unlock className="w-4 h-4 shrink-0" />
-                Terbuka
-              </>
-            ) : (
-              <>
-                <Lock className="w-4 h-4 shrink-0" />
-                Khusus Pembeli
-              </>
+            {isAdmin && baseData && (customCount > 0 || editedCount > 0) && (
+              <p className="text-[11px] text-[#64748B] mt-1">
+                {customCount} kustom · {editedCount} diedit
+              </p>
             )}
-          </p>
-        </div>
-      </div>
-
-      {!canAccessLinks && (
-        <div className="bg-[#FEFCE8] border border-[#FDE047] p-4 text-xs text-[#713F12] leading-relaxed">
-          Anda dapat menelusuri seluruh daftar dan sub kategori <strong>Aset Digital Plus</strong> di bawah ini. Tautan unduh &amp; akses langsung terbuka otomatis begitu akun Anda memiliki minimal <strong>1 pesanan berstatus Dibayar atau Selesai</strong>.
+          </div>
+          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+            <p className="text-[11px] sm:text-xs text-[#64748B]">Sub Kategori</p>
+            <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
+              {baseData ? allSubCategories.length : '—'}
+            </p>
+          </div>
+          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+            <p className="text-[11px] sm:text-xs text-[#64748B]">Status Akses</p>
+            <p className="text-sm sm:text-base font-semibold mt-2 inline-flex items-center gap-1.5 text-[#15803D]">
+              <Unlock className="w-4 h-4 shrink-0" />
+              Terbuka
+            </p>
+          </div>
         </div>
       )}
 
@@ -812,7 +807,49 @@ export function AsetDigitalPlusPanel({
       )}
 
       {/* Body */}
-      {loading ? (
+      {!canAccessLinks || serverDenied ? (
+        <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 overflow-hidden">
+          <div className="triad-rule w-full" aria-hidden="true" />
+          <div className="p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-5">
+            <div className="w-14 h-14 mx-auto bg-[#FACC15]/15 border border-[#FACC15]/60 flex items-center justify-center">
+              <Lock className="w-6 h-6 text-[#FACC15]" />
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#FACC15]">Khusus Pembeli Terverifikasi</p>
+              <h3 className="font-serif text-2xl sm:text-3xl font-semibold text-white">
+                Daftar Aset Digital Plus Terkunci
+              </h3>
+              <p className="text-sm text-[#CBD5E1] leading-relaxed">
+                Demi melindungi hak pembeli, daftar lengkap beserta tautan akses <strong>Aset Digital Plus</strong> disembunyikan hingga akun Anda memiliki minimal <strong>1 pesanan berstatus Dibayar atau Selesai</strong>.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-left text-xs">
+              <div className="bg-[#0A1628]/60 border border-[#2563EB]/30 p-3 text-[#E2E8F0]">
+                E-Course &amp; Audio Bisnis
+              </div>
+              <div className="bg-[#0A1628]/60 border border-[#2563EB]/30 p-3 text-[#E2E8F0]">
+                Bundle eBook &amp; Panduan
+              </div>
+              <div className="bg-[#0A1628]/60 border border-[#2563EB]/30 p-3 text-[#E2E8F0]">
+                Template &amp; Video Konten
+              </div>
+              <div className="bg-[#0A1628]/60 border border-[#2563EB]/30 p-3 text-[#E2E8F0]">
+                Toolkit Web &amp; AI GPT
+              </div>
+            </div>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onOpenCatalog}
+                className="inline-flex items-center gap-2 px-6 py-3 text-xs font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors cursor-pointer"
+              >
+                Pilih Produk untuk Buka Akses
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : loading ? (
         <div className="bg-white border border-[#D9E1EC] py-16 text-center text-sm text-[#64748B]">
           Memuat katalog Aset Digital Plus...
         </div>
