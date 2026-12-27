@@ -1587,25 +1587,25 @@ export function RadenaApp() {
       throw new Error('Catatan bukti transfer minimal 5 karakter.');
     }
 
-    try {
-      const orderUpdate: {
-        paymentNote: string;
-        paymentConfirmedAt: ReturnType<typeof serverTimestamp>;
-        updatedAt: ReturnType<typeof serverTimestamp>;
-        hasPaymentProof?: boolean;
-        paymentProofName?: string;
-      } = {
-        paymentNote: cleanNote,
-        paymentConfirmedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
+    const orderUpdate: {
+      paymentNote: string;
+      paymentConfirmedAt: ReturnType<typeof serverTimestamp>;
+      updatedAt: ReturnType<typeof serverTimestamp>;
+      hasPaymentProof?: boolean;
+      paymentProofName?: string;
+    } = {
+      paymentNote: cleanNote,
+      paymentConfirmedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
 
-      const proofRef = doc(db, 'paymentProofs', orderId);
-      if (proof) {
-        if (proof.dataUrl.length > 350_000) {
-          throw new Error('Ukuran bukti transfer melebihi batas kompresi.');
-        }
-        const safeName = proof.fileName.trim().slice(0, 120) || 'bukti-transfer.jpg';
+    const proofRef = doc(db, 'paymentProofs', orderId);
+    if (proof) {
+      if (proof.dataUrl.length > 350_000) {
+        throw new Error('Ukuran bukti transfer melebihi batas kompresi.');
+      }
+      const safeName = proof.fileName.trim().slice(0, 120) || 'bukti-transfer.jpg';
+      try {
         const existingSnap = await getDoc(proofRef);
         if (existingSnap.exists()) {
           await updateDoc(proofRef, {
@@ -1625,17 +1625,25 @@ export function RadenaApp() {
             updatedAt: serverTimestamp(),
           });
         }
-        orderUpdate.hasPaymentProof = true;
-        orderUpdate.paymentProofName = safeName;
-      } else if (removeExistingProof) {
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `paymentProofs/${orderId}`);
+      }
+      orderUpdate.hasPaymentProof = true;
+      orderUpdate.paymentProofName = safeName;
+    } else if (removeExistingProof) {
+      try {
         const existingSnap = await getDoc(proofRef);
         if (existingSnap.exists()) {
           await deleteDoc(proofRef);
         }
-        orderUpdate.hasPaymentProof = false;
-        orderUpdate.paymentProofName = '';
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `paymentProofs/${orderId}`);
       }
+      orderUpdate.hasPaymentProof = false;
+      orderUpdate.paymentProofName = '';
+    }
 
+    try {
       await updateDoc(doc(db, 'orders', orderId), orderUpdate);
       await fetchAdminData(user, isAdmin, canEditCms);
       notify(

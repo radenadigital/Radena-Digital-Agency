@@ -203,7 +203,11 @@ service cloud.firestore {
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
         data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
         data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
-        data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        (
+          (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,') ||
+          (data.mimeType == 'image/png' && data.dataUrl[0:22] == 'data:image/png;base64,') ||
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+        ) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -732,7 +736,13 @@ service cloud.firestore {
 
     match /paymentProofs/{orderId} {
       // PII-isolated payment proof images: readable strictly by Admin or owning buyer
-      allow get: if isValidId(orderId) && isSignedIn() && (isAdmin() || existing().buyerUid == request.auth.uid);
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && resource.data.buyerUid == request.auth.uid) ||
+        (resource == null &&
+          exists(/databases/$(database)/documents/orders/$(orderId)) &&
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerUid == request.auth.uid)
+      );
       allow list: if false;
       allow create: if isSignedIn() && isVerified() && isValidId(orderId) &&
         isValidPaymentProof(incoming()) &&
