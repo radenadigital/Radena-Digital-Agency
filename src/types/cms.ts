@@ -74,7 +74,26 @@ export interface Order {
   deliveryUrl?: string;
   deliveryNote?: string;
   paymentNote?: string;
+  hasPaymentProof?: boolean;
+  paymentProofName?: string;
   paymentConfirmedAt?: Timestamp | string | null;
+  createdAt?: Timestamp | string | null;
+  updatedAt?: Timestamp | string | null;
+}
+
+export interface PaymentProofUpload {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataUrl: string;
+  sizeBytes: number;
+}
+
+export interface PaymentProofDoc {
+  orderId: string;
+  buyerUid: string;
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataUrl: string;
   createdAt?: Timestamp | string | null;
   updatedAt?: Timestamp | string | null;
 }

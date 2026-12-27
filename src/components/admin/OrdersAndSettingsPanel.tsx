@@ -1,6 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, GraduationCap, MessageCircle, Plus, Printer, Search, Trash2, X } from 'lucide-react';
-import type { Order, OrderStatus, Product, ProductAccess, SiteSettings, UserProfile } from '../../types/cms';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  GraduationCap,
+  Image as ImageIcon,
+  Loader2,
+  MessageCircle,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { db } from '../../lib/firebase';
+import type {
+  Order,
+  OrderStatus,
+  PaymentProofDoc,
+  PaymentProofUpload,
+  Product,
+  ProductAccess,
+  SiteSettings,
+  UserProfile,
+} from '../../types/cms';
 import {
   ORDER_STATUS_COLORS,
   ORDER_STATUS_LABELS,
@@ -8,6 +34,7 @@ import {
   formatIDR,
   normalizeWhatsAppNumber,
 } from '../../lib/formatters';
+import { compressPaymentProofImage, formatFileSize } from '../../lib/paymentProof';
 import { ReceiptModal } from './ReceiptModal';
 import {
   DEFAULT_PAYMENT_INFO_TEXT,
@@ -23,7 +50,12 @@ interface OrdersPanelProps {
   isAdmin: boolean;
   hasCourseAccess?: boolean;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void>;
-  onConfirmPayment?: (orderId: string, paymentNote: string) => Promise<void>;
+  onConfirmPayment?: (
+    orderId: string,
+    paymentNote: string,
+    proof?: PaymentProofUpload | null,
+    removeExistingProof?: boolean
+  ) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
   onOpenCourseAccess?: () => void;
   onCreateManualOrder: (payload: {
@@ -57,8 +89,18 @@ export function OrdersPanel({
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmOrder, setConfirmOrder] = useState<Order | null>(null);
   const [paymentNoteInput, setPaymentNoteInput] = useState('');
+  const [proofUpload, setProofUpload] = useState<PaymentProofUpload | null>(null);
+  const [existingProofPreview, setExistingProofPreview] = useState<PaymentProofDoc | null>(null);
+  const [existingProofLoading, setExistingProofLoading] = useState(false);
+  const [removeExistingProof, setRemoveExistingProof] = useState(false);
+  const [proofCompressing, setProofCompressing] = useState(false);
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentError, setPaymentError] = useState('');
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
+  const [viewingProofOrder, setViewingProofOrder] = useState<Order | null>(null);
+  const [viewingProofDoc, setViewingProofDoc] = useState<PaymentProofDoc | null>(null);
+  const [viewingProofLoading, setViewingProofLoading] = useState(false);
+  const [viewingProofError, setViewingProofError] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -319,13 +361,48 @@ export function OrdersPanel({
                       <p className="text-xs text-[#64748B]">
                         {order.category} · {order.quantity}x
                       </p>
-                      {order.paymentNote && (
-                        <div className="mt-1.5 bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-1 text-[11px] text-[#1E3A8A] max-w-[240px]">
-                          <span className="font-semibold inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-[#15803D]" />
-                            Konfirmasi Bayar:
-                          </span>{' '}
-                          <span className="break-words">{order.paymentNote}</span>
+                      {(order.paymentNote || order.hasPaymentProof) && (
+                        <div className="mt-1.5 bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-1.5 text-[11px] text-[#1E3A8A] max-w-[240px] space-y-1">
+                          {order.paymentNote && (
+                            <p className="break-words">
+                              <span className="font-semibold inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3 text-[#15803D]" />
+                                Konfirmasi Bayar:
+                              </span>{' '}
+                              {order.paymentNote}
+                            </p>
+                          )}
+                          {order.hasPaymentProof && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setViewingProofOrder(order);
+                                setViewingProofDoc(null);
+                                setViewingProofError('');
+                                setViewingProofLoading(true);
+                                try {
+                                  const snap = await getDoc(doc(db, 'paymentProofs', order.id));
+                                  if (snap.exists()) {
+                                    setViewingProofDoc(snap.data() as PaymentProofDoc);
+                                  } else {
+                                    setViewingProofError('File bukti transfer tidak ditemukan.');
+                                  }
+                                } catch (err) {
+                                  setViewingProofError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Gagal memuat bukti transfer.'
+                                  );
+                                } finally {
+                                  setViewingProofLoading(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1D4ED8] bg-white border border-[#93C5FD] px-2 py-0.5 hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" />
+                              Lihat Bukti Transfer
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -414,15 +491,33 @@ export function OrdersPanel({
                               onClick={() => {
                                 setConfirmOrder(order);
                                 setPaymentNoteInput(order.paymentNote || '');
+                                setProofUpload(null);
+                                setExistingProofPreview(null);
+                                setRemoveExistingProof(false);
                                 setPaymentError('');
+                                if (order.hasPaymentProof) {
+                                  setExistingProofLoading(true);
+                                  void getDoc(doc(db, 'paymentProofs', order.id))
+                                    .then((snap) => {
+                                      if (snap.exists()) {
+                                        setExistingProofPreview(snap.data() as PaymentProofDoc);
+                                      }
+                                    })
+                                    .catch(() => {})
+                                    .finally(() => setExistingProofLoading(false));
+                                } else {
+                                  setExistingProofLoading(false);
+                                }
                               }}
                               className={`px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                order.paymentNote
+                                order.paymentNote || order.hasPaymentProof
                                   ? 'border border-[#15803D] text-[#15803D] bg-[#F0FDF4] hover:bg-[#DCFCE7]'
                                   : 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
                               }`}
                             >
-                              {order.paymentNote ? 'Ubah Bukti Bayar' : 'Konfirmasi Sudah Bayar'}
+                              {order.paymentNote || order.hasPaymentProof
+                                ? 'Ubah Bukti Bayar'
+                                : 'Konfirmasi Sudah Bayar'}
                             </button>
                           )}
                           <button
@@ -490,8 +585,16 @@ export function OrdersPanel({
                 }
                 setPaymentSaving(true);
                 try {
-                  await onConfirmPayment(confirmOrder.id, cleanNote);
+                  await onConfirmPayment(
+                    confirmOrder.id,
+                    cleanNote,
+                    proofUpload,
+                    removeExistingProof && !proofUpload
+                  );
                   setConfirmOrder(null);
+                  setProofUpload(null);
+                  setExistingProofPreview(null);
+                  setRemoveExistingProof(false);
                 } catch (err) {
                   setPaymentError(err instanceof Error ? err.message : 'Gagal mengirim konfirmasi pembayaran.');
                 } finally {
@@ -519,6 +622,7 @@ export function OrdersPanel({
                     `Produk: ${confirmOrder.productTitle}`,
                     `Total: ${formatIDR(confirmOrder.totalAmount)}`,
                     paymentNoteInput.trim() ? `Catatan Bayar: ${paymentNoteInput.trim()}` : '',
+                    proofUpload ? `Bukti Transfer: ${proofUpload.fileName} (sudah diunggah di web)` : '',
                     '',
                     'Mohon cek & aktivasi produk saya. Terima kasih!',
                   ]
@@ -547,6 +651,139 @@ export function OrdersPanel({
                 />
               </div>
 
+              {/* Upload Bukti Transfer */}
+              <div className="space-y-2">
+                <label
+                  htmlFor="payment-proof-input"
+                  className="block text-xs font-medium text-[#334155]"
+                >
+                  Upload Bukti Transfer{' '}
+                  <span className="text-[#64748B] font-normal">(JPG/PNG/WebP · dikompres otomatis)</span>
+                </label>
+                <input
+                  ref={proofInputRef}
+                  id="payment-proof-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setPaymentError('');
+                    setProofCompressing(true);
+                    try {
+                      const compressed = await compressPaymentProofImage(file);
+                      setProofUpload(compressed);
+                      setRemoveExistingProof(false);
+                    } catch (err) {
+                      setPaymentError(
+                        err instanceof Error ? err.message : 'Gagal memproses gambar bukti transfer.'
+                      );
+                    } finally {
+                      setProofCompressing(false);
+                    }
+                  }}
+                />
+
+                {proofCompressing ? (
+                  <div className="bg-white border border-dashed border-[#93C5FD] px-4 py-5 flex items-center justify-center gap-2 text-xs text-[#1D4ED8]">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Mengompres gambar bukti transfer...</span>
+                  </div>
+                ) : proofUpload ? (
+                  <div className="bg-white border border-[#BBF7D0] p-3 space-y-2.5">
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={proofUpload.dataUrl}
+                        alt="Preview bukti transfer baru"
+                        className="w-20 h-20 object-cover border border-[#D9E1EC] bg-[#F8FAFC] shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-semibold text-[#15803D] truncate">
+                          {proofUpload.fileName}
+                        </p>
+                        <p className="text-[11px] font-mono text-[#64748B]">
+                          Siap diunggah · {formatFileSize(proofUpload.sizeBytes)}
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => proofInputRef.current?.click()}
+                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#EFF6FF] cursor-pointer"
+                          >
+                            Ganti Gambar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProofUpload(null);
+                              if (confirmOrder.hasPaymentProof) {
+                                setRemoveExistingProof(true);
+                              }
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] bg-white hover:bg-[#FEF2F2] cursor-pointer"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : existingProofLoading ? (
+                  <div className="bg-white border border-[#D9E1EC] px-4 py-4 flex items-center gap-2 text-xs text-[#64748B]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+                    <span>Memuat bukti transfer tersimpan...</span>
+                  </div>
+                ) : existingProofPreview && !removeExistingProof ? (
+                  <div className="bg-white border border-[#BFDBFE] p-3 space-y-2.5">
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={existingProofPreview.dataUrl}
+                        alt="Bukti transfer tersimpan"
+                        className="w-20 h-20 object-cover border border-[#D9E1EC] bg-[#F8FAFC] shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-semibold text-[#1E3A8A] truncate">
+                          {existingProofPreview.fileName}
+                        </p>
+                        <p className="text-[11px] text-[#64748B]">Bukti transfer sudah tersimpan.</p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => proofInputRef.current?.click()}
+                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#EFF6FF] cursor-pointer"
+                          >
+                            Ganti Gambar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRemoveExistingProof(true)}
+                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] bg-white hover:bg-[#FEF2F2] cursor-pointer"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => proofInputRef.current?.click()}
+                    className="w-full bg-white border border-dashed border-[#94A3B8] hover:border-[#1D4ED8] hover:bg-[#EFF6FF]/60 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-5 h-5 text-[#1D4ED8]" />
+                    <span className="text-xs font-semibold text-[#0F2242]">
+                      Pilih Foto / Screenshot Bukti Transfer
+                    </span>
+                    <span className="text-[11px] text-[#64748B]">
+                      JPG, PNG, atau WebP · maks. 10 MB (otomatis dikecilkan agar cepat)
+                    </span>
+                  </button>
+                )}
+              </div>
+
               {paymentError && (
                 <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-2.5">
                   {paymentError}
@@ -563,13 +800,108 @@ export function OrdersPanel({
                 </button>
                 <button
                   type="submit"
-                  disabled={paymentSaving}
+                  disabled={paymentSaving || proofCompressing}
                   className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
                 >
                   {paymentSaving ? 'Mengirim...' : 'Kirim Konfirmasi'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {viewingProofOrder && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-[#0A1628]/80 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Bukti Transfer ${viewingProofOrder.orderCode}`}
+          onClick={() => setViewingProofOrder(null)}
+        >
+          <div
+            className="bg-white border border-[#D9E1EC] w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="triad-rule w-full shrink-0" aria-hidden="true" />
+            <div className="px-5 py-3.5 bg-[#0F2242] text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-[#FACC15]">
+                  {viewingProofOrder.orderCode} · {viewingProofOrder.customerName}
+                </p>
+                <h3 className="font-serif text-lg font-semibold truncate">Bukti Transfer</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingProofOrder(null)}
+                aria-label="Tutup bukti transfer"
+                className="w-8 h-8 flex items-center justify-center text-[#E2E8F0] hover:text-[#FACC15] cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 bg-[#F6F8FB] overflow-y-auto space-y-4">
+              {viewingProofLoading ? (
+                <div className="py-14 flex flex-col items-center justify-center gap-2 text-xs text-[#64748B]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+                  <span>Memuat gambar bukti transfer...</span>
+                </div>
+              ) : viewingProofError ? (
+                <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-3">
+                  {viewingProofError}
+                </p>
+              ) : viewingProofDoc ? (
+                <>
+                  <div className="bg-white border border-[#D9E1EC] p-2 flex items-center justify-center">
+                    <img
+                      src={viewingProofDoc.dataUrl}
+                      alt={`Bukti transfer ${viewingProofOrder.orderCode}`}
+                      className="w-full max-h-[60vh] object-contain"
+                    />
+                  </div>
+                  <div className="bg-white border border-[#D9E1EC] p-3.5 text-xs space-y-1.5">
+                    <p className="text-[#334155]">
+                      <strong className="text-[#0F2242]">File:</strong> {viewingProofDoc.fileName}
+                    </p>
+                    <p className="text-[#334155]">
+                      <strong className="text-[#0F2242]">Nominal:</strong>{' '}
+                      <span className="font-mono font-semibold text-[#B91C1C]">
+                        {formatIDR(viewingProofOrder.totalAmount)}
+                      </span>
+                    </p>
+                    {viewingProofOrder.paymentNote && (
+                      <p className="text-[#334155]">
+                        <strong className="text-[#0F2242]">Catatan:</strong>{' '}
+                        {viewingProofOrder.paymentNote}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="px-5 py-3.5 bg-white border-t border-[#D9E1EC] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              {viewingProofDoc ? (
+                <a
+                  href={viewingProofDoc.dataUrl}
+                  download={viewingProofDoc.fileName || `bukti-${viewingProofOrder.orderCode}.jpg`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Unduh Bukti
+                </a>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setViewingProofOrder(null)}
+                className="px-4 py-2 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}

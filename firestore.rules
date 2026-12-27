@@ -156,7 +156,7 @@ service cloud.firestore {
           'orderCode', 'buyerUid', 'customerName', 'customerEmail', 'customerPhone',
           'productId', 'productTitle', 'category', 'quantity',
           'unitPrice', 'discountAmount', 'couponCode', 'totalAmount', 'monthKey', 'status',
-          'deliveryUrl', 'deliveryNote', 'paymentNote', 'paymentConfirmedAt',
+          'deliveryUrl', 'deliveryNote', 'paymentNote', 'hasPaymentProof', 'paymentProofName', 'paymentConfirmedAt',
           'createdAt', 'updatedAt'
         ]) &&
         data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 40 && data.orderCode.matches('^[A-Z0-9-]+$') &&
@@ -184,7 +184,26 @@ service cloud.firestore {
         (!('deliveryUrl' in data) || isSafeAccessUrl(data.deliveryUrl)) &&
         (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300)) &&
         (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 400)) &&
+        (!('hasPaymentProof' in data) || data.hasPaymentProof is bool) &&
+        (!('paymentProofName' in data) || (data.paymentProofName is string && data.paymentProofName.size() <= 120)) &&
         (!('paymentConfirmedAt' in data) || data.paymentConfirmedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentProof(data) {
+      return data.keys().hasAll([
+          'orderId', 'buyerUid', 'fileName', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'buyerUid', 'fileName', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+        data.buyerUid is string && data.buyerUid.size() >= 1 && data.buyerUid.size() <= 128 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
+        data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -483,7 +502,9 @@ service cloud.firestore {
             incoming().paymentNote is string &&
             incoming().paymentNote.size() >= 5 &&
             incoming().paymentConfirmedAt == request.time &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['paymentNote', 'paymentConfirmedAt', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentNote', 'hasPaymentProof', 'paymentProofName', 'paymentConfirmedAt', 'updatedAt'
+            ]))
         );
       allow delete: if isSignedIn() && isVerified() && isValidId(orderId) && isAdmin();
     }
@@ -707,6 +728,44 @@ service cloud.firestore {
           'action', 'subCategory', 'title', 'description', 'accessUrl', 'source', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isVerified() && isValidId(assetId) && isAdmin();
+    }
+
+    match /paymentProofs/{orderId} {
+      // PII-isolated payment proof images: readable strictly by Admin or owning buyer
+      allow get: if isValidId(orderId) && isSignedIn() && (isAdmin() || existing().buyerUid == request.auth.uid);
+      allow list: if false;
+      allow create: if isSignedIn() && isVerified() && isValidId(orderId) &&
+        isValidPaymentProof(incoming()) &&
+        incoming().orderId == orderId &&
+        incoming().buyerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/orders/$(orderId)) &&
+        get(/databases/$(database)/documents/orders/$(orderId)).data.buyerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'pending';
+      allow update: if isSignedIn() && isVerified() && isValidId(orderId) &&
+        isValidPaymentProof(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().buyerUid == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fileName', 'mimeType', 'dataUrl', 'updatedAt'
+        ]) &&
+        exists(/databases/$(database)/documents/orders/$(orderId)) &&
+        get(/databases/$(database)/documents/orders/$(orderId)).data.buyerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'pending';
+      allow delete: if isSignedIn() && isVerified() && isValidId(orderId) &&
+        (
+          isAdmin() ||
+          (
+            existing().buyerUid == request.auth.uid &&
+            exists(/databases/$(database)/documents/orders/$(orderId)) &&
+            get(/databases/$(database)/documents/orders/$(orderId)).data.buyerUid == request.auth.uid &&
+            get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'pending'
+          )
+        );
     }
   }
 }

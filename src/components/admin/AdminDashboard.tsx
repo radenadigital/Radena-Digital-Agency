@@ -37,6 +37,7 @@ import type {
   InquiryStatus,
   Order,
   OrderStatus,
+  PaymentProofUpload,
   Product,
   ProductAccess,
   SiteSettings,
@@ -122,7 +123,12 @@ interface AdminDashboardProps {
   onSaveCustomer: (data: CustomerFormInput, existingUserId?: string) => Promise<void>;
   onExportCustomersCsv: (rows: CustomerSummaryRow[]) => Promise<void>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
-  onConfirmOrderPayment: (orderId: string, paymentNote: string) => Promise<void>;
+  onConfirmOrderPayment: (
+    orderId: string,
+    paymentNote: string,
+    proof?: PaymentProofUpload | null,
+    removeExistingProof?: boolean
+  ) => Promise<void>;
   onUpdateOrderDelivery: (orderId: string, deliveryUrl: string, deliveryNote: string) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
   onUpdateInquiry: (id: string, status: InquiryStatus, adminNote: string) => Promise<void>;

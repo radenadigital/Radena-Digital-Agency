@@ -78,6 +78,8 @@
         "deliveryUrl": { "type": "string", "maxLength": 500 },
         "deliveryNote": { "type": "string", "maxLength": 300 },
         "paymentNote": { "type": "string", "maxLength": 400 },
+        "hasPaymentProof": { "type": "boolean" },
+        "paymentProofName": { "type": "string", "maxLength": 120 },
         "paymentConfirmedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -264,6 +266,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["action", "subCategory", "title", "description", "accessUrl", "source", "authorId", "createdAt", "updatedAt"]
+    },
+    "PaymentProof": {
+      "title": "PaymentProof",
+      "description": "Lampiran gambar bukti transfer terkompresi milik pembeli untuk satu pesanan (terpisah dari dokumen pesanan utama).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 40, "maxLength": 350000, "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "buyerUid", "fileName", "mimeType", "dataUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -326,6 +343,10 @@
     "/asetDigitalPlus/{assetId}": {
       "schema": { "$ref": "#/entities/AsetDigitalPlusOverride" },
       "description": "Item kustom, pembaruan, dan penanda hapus untuk katalog Aset Digital Plus (dikelola Admin)."
+    },
+    "/paymentProofs/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentProof" },
+      "description": "Gambar bukti transfer terkompresi untuk pesanan (hanya dapat dibaca pembeli pemilik pesanan dan Admin)."
     }
   }
 }

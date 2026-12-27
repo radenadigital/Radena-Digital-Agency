@@ -50,6 +50,7 @@ import type {
   InquiryStatus,
   Order,
   OrderStatus,
+  PaymentProofUpload,
   Product,
   ProductAccess,
   SiteSettings,
@@ -1574,20 +1575,74 @@ export function RadenaApp() {
     }
   };
 
-  const handleConfirmOrderPayment = async (orderId: string, paymentNote: string) => {
+  const handleConfirmOrderPayment = async (
+    orderId: string,
+    paymentNote: string,
+    proof?: PaymentProofUpload | null,
+    removeExistingProof?: boolean
+  ) => {
     if (!user) return;
     const cleanNote = paymentNote.trim().slice(0, 400);
     if (cleanNote.length < 5) {
       throw new Error('Catatan bukti transfer minimal 5 karakter.');
     }
+
     try {
-      await updateDoc(doc(db, 'orders', orderId), {
+      const orderUpdate: {
+        paymentNote: string;
+        paymentConfirmedAt: ReturnType<typeof serverTimestamp>;
+        updatedAt: ReturnType<typeof serverTimestamp>;
+        hasPaymentProof?: boolean;
+        paymentProofName?: string;
+      } = {
         paymentNote: cleanNote,
         paymentConfirmedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+
+      const proofRef = doc(db, 'paymentProofs', orderId);
+      if (proof) {
+        if (proof.dataUrl.length > 350_000) {
+          throw new Error('Ukuran bukti transfer melebihi batas kompresi.');
+        }
+        const safeName = proof.fileName.trim().slice(0, 120) || 'bukti-transfer.jpg';
+        const existingSnap = await getDoc(proofRef);
+        if (existingSnap.exists()) {
+          await updateDoc(proofRef, {
+            fileName: safeName,
+            mimeType: proof.mimeType,
+            dataUrl: proof.dataUrl,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(proofRef, {
+            orderId,
+            buyerUid: user.uid,
+            fileName: safeName,
+            mimeType: proof.mimeType,
+            dataUrl: proof.dataUrl,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        orderUpdate.hasPaymentProof = true;
+        orderUpdate.paymentProofName = safeName;
+      } else if (removeExistingProof) {
+        const existingSnap = await getDoc(proofRef);
+        if (existingSnap.exists()) {
+          await deleteDoc(proofRef);
+        }
+        orderUpdate.hasPaymentProof = false;
+        orderUpdate.paymentProofName = '';
+      }
+
+      await updateDoc(doc(db, 'orders', orderId), orderUpdate);
       await fetchAdminData(user, isAdmin, canEditCms);
-      notify('Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi dan membuka akses Anda.');
+      notify(
+        proof
+          ? 'Konfirmasi & foto bukti transfer terkirim! Admin akan segera memverifikasi pesanan Anda.'
+          : 'Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi dan membuka akses Anda.'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
     }
@@ -1623,6 +1678,9 @@ export function RadenaApp() {
     const targetOrder = orders.find((o) => o.id === orderId);
     try {
       await deleteDoc(doc(db, 'orders', orderId));
+      if (targetOrder?.hasPaymentProof) {
+        await deleteDoc(doc(db, 'paymentProofs', orderId)).catch(() => {});
+      }
       if (targetOrder?.buyerUid) {
         const buyerStillHasPaid = orders.some(
           (o) =>
