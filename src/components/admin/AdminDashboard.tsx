@@ -393,13 +393,23 @@ export function AdminDashboard(props: AdminDashboardProps) {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={props.onBackToSite}
-            className="px-4 py-1.5 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Situs Publik
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={props.onBackToSite}
+              className="px-4 py-1.5 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Beranda
+            </button>
+            <button
+              type="button"
+              onClick={() => void props.onSignOut()}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Keluar
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-[1280px] w-full mx-auto">
