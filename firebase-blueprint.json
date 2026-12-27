@@ -77,6 +77,8 @@
         "status": { "type": "string", "enum": ["pending", "paid", "completed", "cancelled"] },
         "deliveryUrl": { "type": "string", "maxLength": 500 },
         "deliveryNote": { "type": "string", "maxLength": 300 },
+        "paymentNote": { "type": "string", "maxLength": 400 },
+        "paymentConfirmedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -198,6 +200,7 @@
         "duration": { "type": "string", "maxLength": 40 },
         "lessonCount": { "type": "number" },
         "youtubeUrl": { "type": "string", "maxLength": 500, "pattern": "^$|^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$" },
+        "previewYoutubeUrl": { "type": "string", "maxLength": 500, "pattern": "^$|^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$" },
         "shortDesc": { "type": "string", "minLength": 4, "maxLength": 240 },
         "description": { "type": "string", "minLength": 4, "maxLength": 5000 },
         "imageUrl": { "type": "string", "maxLength": 500 },
@@ -234,6 +237,16 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["active", "grantedAt", "updatedAt"]
+    },
+    "CoursePrivate": {
+      "title": "CoursePrivate",
+      "description": "Tautan video YouTube utama kelas satu-video yang dilindungi khusus untuk pembeli produk atau Admin/Editor.",
+      "type": "object",
+      "properties": {
+        "youtubeUrl": { "type": "string", "maxLength": 500, "pattern": "^$|^https://(www\\.|m\\.)?(youtube\\.com|youtu\\.be)/.+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["youtubeUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -256,6 +269,10 @@
     "/courses/{courseId}/lessons/{lessonId}": {
       "schema": { "$ref": "#/entities/CourseLesson" },
       "description": "Daftar materi/pelajaran video YouTube di dalam satu kelas eCourse (khusus pembeli produk atau Admin/Editor)."
+    },
+    "/coursePrivate/{courseId}": {
+      "schema": { "$ref": "#/entities/CoursePrivate" },
+      "description": "Tautan video utama kelas satu-video yang dilindungi untuk pembeli produk atau Admin/Editor."
     },
     "/courseAccess/{userId}": {
       "schema": { "$ref": "#/entities/CourseAccess" },

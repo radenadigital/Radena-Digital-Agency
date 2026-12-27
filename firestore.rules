@@ -156,7 +156,7 @@ service cloud.firestore {
           'orderCode', 'buyerUid', 'customerName', 'customerEmail', 'customerPhone',
           'productId', 'productTitle', 'category', 'quantity',
           'unitPrice', 'discountAmount', 'couponCode', 'totalAmount', 'monthKey', 'status',
-          'deliveryUrl', 'deliveryNote',
+          'deliveryUrl', 'deliveryNote', 'paymentNote', 'paymentConfirmedAt',
           'createdAt', 'updatedAt'
         ]) &&
         data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 40 && data.orderCode.matches('^[A-Z0-9-]+$') &&
@@ -183,6 +183,8 @@ service cloud.firestore {
         data.status in ['pending', 'paid', 'completed', 'cancelled'] &&
         (!('deliveryUrl' in data) || isSafeAccessUrl(data.deliveryUrl)) &&
         (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300)) &&
+        (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 400)) &&
+        (!('paymentConfirmedAt' in data) || data.paymentConfirmedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -311,7 +313,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'title', 'slug', 'category', 'level', 'instructor', 'duration', 'lessonCount',
-          'youtubeUrl', 'shortDesc', 'description', 'imageUrl',
+          'youtubeUrl', 'previewYoutubeUrl', 'shortDesc', 'description', 'imageUrl',
           'featured', 'status', 'authorId', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
@@ -322,6 +324,7 @@ service cloud.firestore {
         (!('duration' in data) || (data.duration is string && data.duration.size() <= 40)) &&
         (!('lessonCount' in data) || (data.lessonCount is number && data.lessonCount >= 0 && data.lessonCount <= 500)) &&
         isSafeOptionalYouTubeUrl(data.youtubeUrl) &&
+        (!('previewYoutubeUrl' in data) || isSafeOptionalYouTubeUrl(data.previewYoutubeUrl)) &&
         data.shortDesc is string && data.shortDesc.size() >= 4 && data.shortDesc.size() <= 240 &&
         data.description is string && data.description.size() >= 4 && data.description.size() <= 5000 &&
         isSafeUrl(data.imageUrl) &&
@@ -353,6 +356,13 @@ service cloud.firestore {
         data.keys().hasOnly(['active', 'grantedAt', 'updatedAt']) &&
         data.active is bool &&
         data.grantedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCoursePrivate(data) {
+      return data.keys().hasAll(['youtubeUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['youtubeUrl', 'updatedAt']) &&
+        isSafeOptionalYouTubeUrl(data.youtubeUrl) &&
         data.updatedAt is timestamp;
     }
 
@@ -420,7 +430,8 @@ service cloud.firestore {
           (incoming().buyerUid == request.auth.uid &&
             incoming().status == 'pending' &&
             !('deliveryUrl' in incoming()) &&
-            !('deliveryNote' in incoming()))
+            !('deliveryNote' in incoming()) &&
+            !('paymentConfirmedAt' in incoming()))
         );
       allow update: if isSignedIn() && isVerified() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().buyerUid == existing().buyerUid &&
@@ -435,7 +446,14 @@ service cloud.firestore {
           (existing().buyerUid == request.auth.uid &&
             existing().status == 'pending' &&
             incoming().status == 'cancelled' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().buyerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'pending' &&
+            incoming().paymentNote is string &&
+            incoming().paymentNote.size() >= 5 &&
+            incoming().paymentConfirmedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentNote', 'paymentConfirmedAt', 'updatedAt']))
         );
       allow delete: if isSignedIn() && isVerified() && isValidId(orderId) && isAdmin();
     }
@@ -573,7 +591,7 @@ service cloud.firestore {
         isEditorOrAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'slug', 'category', 'level', 'instructor', 'duration', 'lessonCount',
-          'youtubeUrl', 'shortDesc', 'description', 'imageUrl',
+          'youtubeUrl', 'previewYoutubeUrl', 'shortDesc', 'description', 'imageUrl',
           'featured', 'status', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isEditorOrAdmin();
@@ -608,6 +626,17 @@ service cloud.firestore {
           ]);
         allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isValidId(lessonId) && isEditorOrAdmin();
       }
+    }
+
+    match /coursePrivate/{courseId} {
+      // Protected main video URL for single-video courses (Admin/Editor or verified buyers)
+      allow get: if isValidId(courseId) && (isEditorOrAdmin() || hasCourseAccess());
+      allow list: if isEditorOrAdmin();
+      allow create, update: if isSignedIn() && isVerified() && isValidId(courseId) &&
+        isValidCoursePrivate(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isEditorOrAdmin();
     }
 
     match /courseAccess/{userId} {

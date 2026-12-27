@@ -156,7 +156,11 @@ export function CourseAccessPanel({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((course) => {
-            const thumb = course.imageUrl || getYouTubeThumbnailUrl(course.youtubeUrl) || '';
+            const thumb =
+              course.imageUrl ||
+              getYouTubeThumbnailUrl(course.previewYoutubeUrl || course.youtubeUrl) ||
+              '';
+            const hasPreview = !hasCourseAccess && Boolean(course.previewYoutubeUrl);
             return (
               <article
                 key={course.id}
@@ -178,10 +182,12 @@ export function CourseAccessPanel({
                       className={`w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105 ${
                         hasCourseAccess
                           ? 'bg-[#B91C1C]/95 text-white'
-                          : 'bg-[#0F2242]/95 text-[#FACC15] border border-[#FACC15]/60'
+                          : hasPreview
+                            ? 'bg-[#1D4ED8]/95 text-white'
+                            : 'bg-[#0F2242]/95 text-[#FACC15] border border-[#FACC15]/60'
                       }`}
                     >
-                      {hasCourseAccess ? (
+                      {hasCourseAccess || hasPreview ? (
                         <Play className="w-4.5 h-4.5 ml-0.5" />
                       ) : (
                         <Lock className="w-4.5 h-4.5" />
@@ -194,7 +200,9 @@ export function CourseAccessPanel({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
                       <span className="text-[#1D4ED8] font-semibold truncate">{course.category}</span>
-                      <span className="shrink-0">{course.level}</span>
+                      <span className="shrink-0">
+                        {hasPreview ? 'Preview Materi 1' : course.level}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -231,13 +239,20 @@ export function CourseAccessPanel({
                       className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         hasCourseAccess
                           ? 'bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white'
-                          : 'bg-[#EEF2F7] text-[#0F2242] border border-[#CBD5E1] hover:border-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
+                          : hasPreview
+                            ? 'bg-[#1D4ED8] text-white hover:bg-[#0F2242]'
+                            : 'bg-[#EEF2F7] text-[#0F2242] border border-[#CBD5E1] hover:border-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
                       }`}
                     >
                       {hasCourseAccess ? (
                         <>
                           <Play className="w-3.5 h-3.5" />
                           Tonton
+                        </>
+                      ) : hasPreview ? (
+                        <>
+                          <Play className="w-3.5 h-3.5" />
+                          Preview
                         </>
                       ) : (
                         <>

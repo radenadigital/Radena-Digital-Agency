@@ -37,12 +37,14 @@ import {
 } from './lib/seedData';
 import { extractErrorMessage, formatDateID, normalizeWhatsAppNumber, slugifyClient } from './lib/formatters';
 import type {
+  AdminTab,
   AnalyticsSummary,
   AppView,
   Article,
   CartItem,
   Coupon,
   Course,
+  CoursePrivate,
   ExtraBonus,
   Inquiry,
   InquiryStatus,
@@ -89,6 +91,7 @@ export function RadenaApp() {
     if (path === '/faq' || path === '/bantuan') return 'faq';
     if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
     if (path === '/kelas' || path === '/ecourse' || path === '/kursus') return 'courses';
+    if (path === '/pesanan' || path === '/orders') return 'admin';
     if (
       path === '/bank-hook' ||
       path === '/pustaka-prompt' ||
@@ -98,6 +101,12 @@ export function RadenaApp() {
       return 'tools';
     }
     return 'home';
+  });
+  const [requestedAdminTab, setRequestedAdminTab] = useState<AdminTab | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/pesanan' || path === '/orders') return 'orders';
+    return null;
   });
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -111,6 +120,7 @@ export function RadenaApp() {
   const [adminProducts, setAdminProducts] = useState<Product[]>([]);
   const [productAccessMap, setProductAccessMap] = useState<Record<string, ProductAccess>>({});
   const [adminCourses, setAdminCourses] = useState<Course[]>([]);
+  const [coursePrivateMap, setCoursePrivateMap] = useState<Record<string, CoursePrivate>>({});
   const [adminArticles, setAdminArticles] = useState<Article[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [bonuses, setBonuses] = useState<ExtraBonus[]>([]);
@@ -231,6 +241,17 @@ export function RadenaApp() {
         }
 
         try {
+          const cpSnap = await getDocs(query(collection(db, 'coursePrivate'), limit(100)));
+          const nextPrivMap: Record<string, CoursePrivate> = {};
+          cpSnap.docs.forEach((d) => {
+            nextPrivMap[d.id] = { id: d.id, ...(d.data() as Omit<CoursePrivate, 'id'>) };
+          });
+          setCoursePrivateMap(nextPrivMap);
+        } catch (err) {
+          console.warn('Course private load skipped:', err);
+        }
+
+        try {
           const aSnap = await getDocs(query(collection(db, 'articles'), limit(100)));
           setAdminArticles(aSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Article, 'id'>) })));
         } catch (err) {
@@ -335,6 +356,8 @@ export function RadenaApp() {
         setCourseAccessGranted(false);
         setAdminProducts([]);
         setProductAccessMap({});
+        setAdminCourses([]);
+        setCoursePrivateMap({});
         setAdminArticles([]);
         setCoupons([]);
         setBonuses([]);
@@ -751,9 +774,12 @@ export function RadenaApp() {
     }
   };
 
-  // Course / eCourse CMS CRUD
+  // Course / eCourse CMS CRUD (full single-video URL protected in /coursePrivate/{courseId})
   const handleSaveCourse = async (data: CourseFormInput, existingId?: string) => {
     if (!user) return;
+    const cleanVideoUrl = data.youtubeUrl.trim();
+    const existingCourse = existingId ? adminCourses.find((c) => c.id === existingId) : undefined;
+    const hasLessons = (existingCourse?.lessonCount ?? 0) > 0;
     const payload = {
       title: data.title.trim(),
       slug: slugifyClient(data.slug || data.title),
@@ -761,7 +787,11 @@ export function RadenaApp() {
       level: data.level,
       instructor: data.instructor.trim(),
       duration: data.duration.trim(),
-      youtubeUrl: data.youtubeUrl.trim(),
+      // Never expose full paid video URL publicly on /courses/{id}
+      youtubeUrl: '',
+      ...(hasLessons
+        ? {}
+        : { previewYoutubeUrl: data.allowPreview && cleanVideoUrl ? cleanVideoUrl : '' }),
       shortDesc: data.shortDesc.trim(),
       description: data.description.trim(),
       imageUrl: data.imageUrl.trim(),
@@ -771,19 +801,30 @@ export function RadenaApp() {
     };
 
     try {
+      const targetId = existingId || makeDocId('crs');
       if (existingId) {
         await updateDoc(doc(db, 'courses', existingId), payload);
         notify('Kelas berhasil diperbarui.');
       } else {
-        const id = makeDocId('crs');
-        await setDoc(doc(db, 'courses', id), {
+        await setDoc(doc(db, 'courses', targetId), {
           ...payload,
+          previewYoutubeUrl: data.allowPreview && cleanVideoUrl ? cleanVideoUrl : '',
           lessonCount: 0,
           authorId: user.uid,
           createdAt: serverTimestamp(),
         });
         notify('Kelas baru berhasil dibuat. Klik tombol Materi untuk menambahkan daftar video.');
       }
+
+      if (cleanVideoUrl) {
+        await setDoc(doc(db, 'coursePrivate', targetId), {
+          youtubeUrl: cleanVideoUrl.slice(0, 500),
+          updatedAt: serverTimestamp(),
+        });
+      } else if (existingId && coursePrivateMap[existingId]) {
+        await deleteDoc(doc(db, 'coursePrivate', existingId));
+      }
+
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
     } catch (err) {
       handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'courses');
@@ -804,6 +845,9 @@ export function RadenaApp() {
         lessonSnap.docs.forEach((d) => batch.delete(d.ref));
         await batch.commit();
       }
+      await deleteDoc(doc(db, 'coursePrivate', id)).catch(() => {
+        // Private doc optional
+      });
       await deleteDoc(doc(db, 'courses', id));
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
       notify('Kelas beserta seluruh materinya berhasil dihapus.');
@@ -1508,6 +1552,25 @@ export function RadenaApp() {
     }
   };
 
+  const handleConfirmOrderPayment = async (orderId: string, paymentNote: string) => {
+    if (!user) return;
+    const cleanNote = paymentNote.trim().slice(0, 400);
+    if (cleanNote.length < 5) {
+      throw new Error('Catatan bukti transfer minimal 5 karakter.');
+    }
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        paymentNote: cleanNote,
+        paymentConfirmedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await fetchAdminData(user, isAdmin, canEditCms);
+      notify('Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi dan membuka akses Anda.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+    }
+  };
+
   const handleUpdateOrderDelivery = async (
     orderId: string,
     deliveryUrl: string,
@@ -1743,8 +1806,11 @@ export function RadenaApp() {
           catalogProducts={displayProducts}
           productAccessMap={productAccessMap}
           courses={adminCourses}
+          coursePrivateMap={coursePrivateMap}
           catalogCourses={publicCourses}
           hasCourseAccess={hasCourseAccess}
+          initialTab={requestedAdminTab}
+          onClearInitialTab={() => setRequestedAdminTab(null)}
           articles={adminArticles}
           coupons={coupons}
           bonuses={bonuses}
@@ -1784,6 +1850,7 @@ export function RadenaApp() {
           onSaveCustomer={handleSaveCustomer}
           onExportCustomersCsv={handleExportCustomersCsv}
           onUpdateOrderStatus={handleUpdateOrderStatus}
+          onConfirmOrderPayment={handleConfirmOrderPayment}
           onUpdateOrderDelivery={handleUpdateOrderDelivery}
           onDeleteOrder={handleDeleteOrder}
           onUpdateInquiry={handleUpdateInquiry}
@@ -1806,7 +1873,12 @@ export function RadenaApp() {
           <Navbar
             currentView={currentView}
             onNavigate={(view) => {
-              setCurrentView(view);
+              if (view === 'my-orders') {
+                setRequestedAdminTab('orders');
+                setCurrentView('admin');
+              } else {
+                setCurrentView(view);
+              }
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             isSignedIn={Boolean(user)}
@@ -1824,7 +1896,12 @@ export function RadenaApp() {
             cartCount={cartCount}
             isPreviewData={isPreviewData}
             onNavigate={(view) => {
-              setCurrentView(view);
+              if (view === 'my-orders') {
+                setRequestedAdminTab('orders');
+                setCurrentView('admin');
+              } else {
+                setCurrentView(view);
+              }
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenCart={() => setCartOpen(true)}
@@ -1855,7 +1932,8 @@ export function RadenaApp() {
         user={user}
         onSignIn={handleSignIn}
         onViewMyOrders={() => {
-          setCurrentView('my-orders');
+          setRequestedAdminTab('orders');
+          setCurrentView('admin');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />

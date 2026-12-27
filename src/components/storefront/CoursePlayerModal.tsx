@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import {
   ChevronLeft,
   ChevronRight,
@@ -44,6 +44,7 @@ export function CoursePlayerModal({
   onSignIn,
 }: CoursePlayerModalProps) {
   const [lessons, setLessons] = useState<CourseLesson[]>([]);
+  const [privateVideoUrl, setPrivateVideoUrl] = useState('');
   const [loadingLessons, setLoadingLessons] = useState(false);
   const [accessSyncPending, setAccessSyncPending] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
@@ -51,6 +52,7 @@ export function CoursePlayerModal({
   useEffect(() => {
     if (!course || !hasCourseAccess) {
       setLessons([]);
+      setPrivateVideoUrl('');
       setActiveLessonIndex(0);
       setAccessSyncPending(false);
       setLoadingLessons(false);
@@ -60,6 +62,7 @@ export function CoursePlayerModal({
     let cancelled = false;
     setLoadingLessons(true);
     setAccessSyncPending(false);
+    setPrivateVideoUrl('');
     setActiveLessonIndex(0);
 
     const load = async () => {
@@ -71,14 +74,37 @@ export function CoursePlayerModal({
             limit(200)
           )
         );
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<CourseLesson, 'id'>) }))
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
         if (!cancelled) {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<CourseLesson, 'id'>) }))
-            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
           setLessons(list);
         }
+
+        // If no playlist lessons, fetch protected single-video URL from /coursePrivate/{courseId}
+        if (list.length === 0) {
+          try {
+            const privSnap = await getDoc(doc(db, 'coursePrivate', course.id));
+            if (!cancelled && privSnap.exists()) {
+              const url = String(privSnap.data()?.youtubeUrl || '');
+              setPrivateVideoUrl(url);
+            }
+          } catch (privErr) {
+            const privCode =
+              typeof privErr === 'object' && privErr !== null && 'code' in privErr
+                ? String((privErr as { code?: unknown }).code)
+                : '';
+            if (privCode === 'permission-denied' && !cancelled) {
+              setAccessSyncPending(true);
+            }
+          }
+        }
       } catch (err) {
-        const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
         if (code === 'permission-denied') {
           if (!cancelled) setAccessSyncPending(true);
         } else {
@@ -111,12 +137,19 @@ export function CoursePlayerModal({
   const activeLesson = hasPlaylist
     ? lessons[Math.min(activeLessonIndex, lessons.length - 1)]
     : null;
-  const activeVideoUrl = activeLesson ? activeLesson.youtubeUrl : course.youtubeUrl;
-  const embedUrl = hasCourseAccess ? buildYouTubeEmbedUrl(activeVideoUrl) : '';
-  const safeYoutubeLink =
-    hasCourseAccess && activeVideoUrl && isSafeExternalHttpsUrl(activeVideoUrl)
-      ? activeVideoUrl
+
+  const hasFreePreview = !hasCourseAccess && Boolean(course.previewYoutubeUrl);
+  const fullVideoUrl = activeLesson
+    ? activeLesson.youtubeUrl
+    : privateVideoUrl || course.youtubeUrl || course.previewYoutubeUrl || '';
+  const activeVideoUrl = hasCourseAccess
+    ? fullVideoUrl
+    : hasFreePreview
+      ? course.previewYoutubeUrl || ''
       : '';
+  const embedUrl = activeVideoUrl ? buildYouTubeEmbedUrl(activeVideoUrl) : '';
+  const safeYoutubeLink =
+    activeVideoUrl && isSafeExternalHttpsUrl(activeVideoUrl) ? activeVideoUrl : '';
 
   return (
     <div
@@ -153,8 +186,17 @@ export function CoursePlayerModal({
                 <>
                   <span aria-hidden="true" className="text-[#93C5FD]">·</span>
                   <span className="inline-flex items-center gap-1 text-[#FDE047] font-semibold">
-                    <Lock className="w-3 h-3" />
-                    Khusus Pembeli Produk
+                    {hasFreePreview ? (
+                      <>
+                        <Play className="w-3 h-3" />
+                        Gratis Preview Materi 1
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3 h-3" />
+                        Khusus Pembeli Produk
+                      </>
+                    )}
                   </span>
                 </>
               )}
@@ -178,7 +220,7 @@ export function CoursePlayerModal({
           {/* Left / Main Video & Info */}
           <div className={hasPlaylist ? 'lg:col-span-8 flex flex-col' : ''}>
             <div className="bg-[#0A1628]">
-              {!hasCourseAccess ? (
+              {!hasCourseAccess && !hasFreePreview ? (
                 <div className="aspect-video flex flex-col items-center justify-center gap-4 px-6 py-10 text-center bg-gradient-to-b from-[#0F2242] to-[#0A1628] text-white">
                   <div className="w-14 h-14 bg-[#163366] border border-[#FACC15]/50 flex items-center justify-center">
                     <Lock className="w-7 h-7 text-[#FACC15]" />
@@ -252,6 +294,49 @@ export function CoursePlayerModal({
                 </div>
               )}
             </div>
+
+            {/* Free Preview Conversion Banner */}
+            {hasFreePreview && (
+              <div className="px-5 py-4 bg-[#FFFBEB] border-b border-[#EAB308]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-semibold text-[#0F2242] inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#A16207]" />
+                    Preview Gratis Materi 1 — Sisa Materi Terkunci
+                  </p>
+                  <p className="text-xs text-[#334155] leading-relaxed">
+                    Beli salah satu Produk digital yang tersedia untuk membuka{' '}
+                    {course.lessonCount && course.lessonCount > 1
+                      ? `seluruh ${course.lessonCount} materi`
+                      : 'akses penuh kelas ini'}{' '}
+                    dan semua Kelas &amp; eCourse lainnya.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoToProducts();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    Buka Semua Kelas
+                  </button>
+                  {!isSignedIn && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSignIn();
+                      }}
+                      className="px-3.5 py-2 text-xs font-semibold border border-[#0F2242] bg-white text-[#0F2242] hover:bg-[#EEF2F7] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Login
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Active Lesson Controls */}
             {activeLesson && (

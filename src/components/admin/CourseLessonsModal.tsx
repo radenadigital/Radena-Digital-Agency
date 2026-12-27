@@ -177,23 +177,15 @@ export function CourseLessonsModal({
         updatedAt: serverTimestamp(),
       };
 
-      let nextCount = lessons.length;
+      const isEdit = Boolean(editingId);
       if (editingId) {
         await updateDoc(doc(db, 'courses', course.id, 'lessons', editingId), payload);
-        onNotify('Materi berhasil diperbarui.');
       } else {
         const id = makeLessonId();
         await setDoc(doc(db, 'courses', course.id, 'lessons', id), {
           ...payload,
           createdAt: serverTimestamp(),
         });
-        nextCount = lessons.length + 1;
-        await updateDoc(doc(db, 'courses', course.id), {
-          lessonCount: nextCount,
-          updatedAt: serverTimestamp(),
-        });
-        await onLessonCountChanged(course.id, nextCount);
-        onNotify('Materi baru berhasil ditambahkan.');
       }
 
       const snap = await getDocs(
@@ -203,6 +195,20 @@ export function CourseLessonsModal({
         .map((d) => ({ id: d.id, ...(d.data() as Omit<CourseLesson, 'id'>) }))
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       setLessons(updatedList);
+
+      // Sync lessonCount and free Materi 1 preview URL on parent course
+      await updateDoc(doc(db, 'courses', course.id), {
+        lessonCount: updatedList.length,
+        previewYoutubeUrl: updatedList[0]?.youtubeUrl || '',
+        updatedAt: serverTimestamp(),
+      });
+      await onLessonCountChanged(course.id, updatedList.length);
+      onNotify(
+        isEdit
+          ? 'Materi berhasil diperbarui.'
+          : 'Materi baru ditambahkan (Materi #1 otomatis jadi Preview Gratis).'
+      );
+
       resetForm(updatedList.length);
     } catch (err) {
       setErrorMsg(extractErrorMessage(err, 'Gagal menyimpan materi kelas.'));
@@ -221,6 +227,7 @@ export function CourseLessonsModal({
 
       await updateDoc(doc(db, 'courses', course.id), {
         lessonCount: remaining.length,
+        previewYoutubeUrl: remaining[0]?.youtubeUrl || '',
         updatedAt: serverTimestamp(),
       });
       await onLessonCountChanged(course.id, remaining.length);
@@ -249,9 +256,14 @@ export function CourseLessonsModal({
         });
         return { ...lsn, order: nextOrder };
       });
+      batch.update(doc(db, 'courses', course.id), {
+        previewYoutubeUrl: normalized[0]?.youtubeUrl || '',
+        updatedAt: serverTimestamp(),
+      });
       await batch.commit();
       setLessons(normalized);
-      onNotify('Urutan materi diperbarui.');
+      await onLessonCountChanged(course.id, normalized.length);
+      onNotify('Urutan materi diperbarui (Materi 1 jadi Preview Gratis).');
     } catch (err) {
       onNotify(extractErrorMessage(err, 'Gagal mengubah urutan materi.'), 'error');
     } finally {
@@ -466,9 +478,12 @@ export function CourseLessonsModal({
 
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-[#0F172A] truncate">{lsn.title}</p>
-                        <p className="text-[11px] text-[#64748B] flex items-center gap-2">
+                        <p className="text-[11px] text-[#64748B] flex flex-wrap items-center gap-2">
                           <span className="font-mono text-[#B91C1C]">YouTube</span>
                           {lsn.duration && <span>· {lsn.duration}</span>}
+                          {idx === 0 && (
+                            <span className="text-[#1D4ED8] font-semibold">· Teaser Gratis</span>
+                          )}
                         </p>
                       </div>
 

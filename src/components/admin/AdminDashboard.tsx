@@ -25,6 +25,7 @@ import type {
   Article,
   Coupon,
   Course,
+  CoursePrivate,
   ExtraBonus,
   Inquiry,
   InquiryStatus,
@@ -65,8 +66,11 @@ interface AdminDashboardProps {
   catalogProducts: Product[];
   productAccessMap: Record<string, ProductAccess>;
   courses: Course[];
+  coursePrivateMap: Record<string, CoursePrivate>;
   catalogCourses: Course[];
   hasCourseAccess: boolean;
+  initialTab?: AdminTab | null;
+  onClearInitialTab?: () => void;
   articles: Article[];
   coupons: Coupon[];
   bonuses: ExtraBonus[];
@@ -106,6 +110,7 @@ interface AdminDashboardProps {
   onSaveCustomer: (data: CustomerFormInput, existingUserId?: string) => Promise<void>;
   onExportCustomersCsv: (rows: CustomerSummaryRow[]) => Promise<void>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onConfirmOrderPayment: (orderId: string, paymentNote: string) => Promise<void>;
   onUpdateOrderDelivery: (orderId: string, deliveryUrl: string, deliveryNote: string) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
   onUpdateInquiry: (id: string, status: InquiryStatus, adminNote: string) => Promise<void>;
@@ -146,8 +151,16 @@ const SIDEBAR_ITEMS: Array<{ tab: AdminTab; label: string; icon: typeof BarChart
 ];
 
 export function AdminDashboard(props: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(props.initialTab || 'overview');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  // Jump directly to a requested tab (e.g., Riwayat Pesanan from checkout or /pesanan)
+  useEffect(() => {
+    if (props.initialTab) {
+      setActiveTab(props.initialTab);
+      props.onClearInitialTab?.();
+    }
+  }, [props.initialTab, props.onClearInitialTab]);
 
   // Keep customers/members focused on their personal product access, aset plus, bonuses & orders tabs
   useEffect(() => {
@@ -191,10 +204,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
           </div>
           <div className="p-8 sm:p-10 space-y-6">
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#1D4ED8]">Akses Terproteksi</p>
-              <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Dashboard Admin</h1>
+              <p className="text-xs font-semibold text-[#1D4ED8]">Akses Akun</p>
+              <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Masuk ke Dashboard</h1>
               <p className="text-sm text-[#334155] leading-relaxed">
-                Masuk dengan akun Google untuk mengelola produk, menerbitkan artikel CMS, memantau statistik penjualan, dan mengatur peran pengguna.
+                Masuk dengan akun Google untuk mengakses produk digital, menonton Kelas &amp; eCourse, memantau riwayat pesanan, dan klaim Extra Bonus. Menu pengelolaan toko akan otomatis muncul bagi pengelola.
               </p>
             </div>
             <div className="space-y-3 pt-2">
@@ -415,6 +428,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
           {activeTab === 'courses' && (
             <CourseCmsPanel
               courses={props.courses}
+              coursePrivateMap={props.coursePrivateMap}
               canEdit={props.canEditCms}
               isAdmin={props.isAdmin}
               onSave={props.onSaveCourse}
@@ -456,8 +470,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
               users={props.users}
               settings={props.settings}
               isAdmin={props.isAdmin}
+              hasCourseAccess={props.hasCourseAccess}
               onUpdateStatus={props.onUpdateOrderStatus}
+              onConfirmPayment={props.onConfirmOrderPayment}
               onDeleteOrder={props.onDeleteOrder}
+              onOpenCourseAccess={() => handleSelectTab('course-access')}
               onCreateManualOrder={props.onCreateManualOrder}
             />
           )}

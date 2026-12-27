@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ListVideo, Pencil, PlayCircle, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
-import type { Course, CourseLevel, PublishStatus } from '../../types/cms';
+import type { Course, CourseLevel, CoursePrivate, PublishStatus } from '../../types/cms';
 import {
   ASSET_IMAGES,
   COURSE_CATEGORY_SUGGESTIONS,
@@ -22,6 +22,7 @@ export interface CourseFormInput {
   instructor: string;
   duration: string;
   youtubeUrl: string;
+  allowPreview: boolean;
   shortDesc: string;
   description: string;
   imageUrl: string;
@@ -31,6 +32,7 @@ export interface CourseFormInput {
 
 interface CourseCmsPanelProps {
   courses: Course[];
+  coursePrivateMap?: Record<string, CoursePrivate>;
   canEdit: boolean;
   isAdmin?: boolean;
   onSave: (data: CourseFormInput, existingId?: string) => Promise<void>;
@@ -51,6 +53,7 @@ const EMPTY_FORM: CourseFormInput = {
   instructor: 'Radena Digital',
   duration: '',
   youtubeUrl: '',
+  allowPreview: false,
   shortDesc: '',
   description: '',
   imageUrl: ASSET_IMAGES.uiSystem,
@@ -60,6 +63,7 @@ const EMPTY_FORM: CourseFormInput = {
 
 export function CourseCmsPanel({
   courses,
+  coursePrivateMap = {},
   canEdit,
   isAdmin = false,
   onSave,
@@ -104,6 +108,8 @@ export function CourseCmsPanel({
   };
 
   const openEdit = (c: Course) => {
+    const privateUrl = coursePrivateMap[c.id]?.youtubeUrl || c.youtubeUrl || '';
+    const hasPublicPreview = Boolean(c.previewYoutubeUrl && (!c.lessonCount || c.lessonCount === 0));
     setEditingId(c.id);
     setForm({
       title: c.title,
@@ -112,7 +118,8 @@ export function CourseCmsPanel({
       level: c.level,
       instructor: c.instructor,
       duration: c.duration || '',
-      youtubeUrl: c.youtubeUrl,
+      youtubeUrl: privateUrl,
+      allowPreview: hasPublicPreview,
       shortDesc: c.shortDesc,
       description: c.description,
       imageUrl: c.imageUrl,
@@ -468,7 +475,7 @@ export function CourseCmsPanel({
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="course-youtube" className="text-xs font-semibold text-[#991B1B] inline-flex items-center gap-1.5">
                       <PlayCircle className="w-4 h-4" />
-                      Video Pengantar / Utama YouTube (Opsional jika pakai daftar materi)
+                      Video Utama YouTube (Terproteksi Pembeli)
                     </label>
                     {detectedVideoId && (
                       <span className="text-[11px] font-mono text-[#15803D] font-semibold">
@@ -482,9 +489,20 @@ export function CourseCmsPanel({
                     maxLength={500}
                     value={form.youtubeUrl}
                     onChange={(e) => setForm((f) => ({ ...f, youtubeUrl: e.target.value }))}
-                    placeholder="https://www.youtube.com/watch?v=... (kosongkan jika semua video diisi lewat tombol Materi)"
+                    placeholder="https://www.youtube.com/watch?v=... (disimpan aman, kosongkan jika pakai daftar Materi)"
                     className="w-full px-3.5 py-2 text-xs font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
                   />
+                  <label className="inline-flex items-start gap-2 text-xs text-[#334155] cursor-pointer pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={form.allowPreview}
+                      onChange={(e) => setForm((f) => ({ ...f, allowPreview: e.target.checked }))}
+                      className="mt-0.5 accent-[#1D4ED8]"
+                    />
+                    <span>
+                      Tampilkan link video ini sebagai <strong>Preview Gratis</strong> sebelum beli (untuk kelas multi-materi, Materi #1 otomatis menjadi Preview Gratis).
+                    </span>
+                  </label>
                   {youtubeThumb && (
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                       <div className="w-32 aspect-video bg-[#0F2242] overflow-hidden shrink-0 border border-[#CBD5E1]">

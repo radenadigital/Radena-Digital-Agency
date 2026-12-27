@@ -130,7 +130,11 @@ export function StorefrontView({
   }, [publishedArticles, articleCategory, articleSearch]);
 
   const renderCourseCard = (course: Course) => {
-    const thumb = course.imageUrl || getYouTubeThumbnailUrl(course.youtubeUrl) || '';
+    const thumb =
+      course.imageUrl ||
+      getYouTubeThumbnailUrl(course.previewYoutubeUrl || course.youtubeUrl) ||
+      '';
+    const hasPreview = !hasCourseAccess && Boolean(course.previewYoutubeUrl);
     return (
       <article
         key={course.id}
@@ -152,10 +156,12 @@ export function StorefrontView({
               className={`w-12 h-12 rounded-full flex items-center justify-center shadow-lg transition-transform duration-200 group-hover:scale-105 ${
                 hasCourseAccess
                   ? 'bg-[#B91C1C]/95 text-white'
-                  : 'bg-[#0F2242]/95 text-[#FACC15] border border-[#FACC15]/60'
+                  : hasPreview
+                    ? 'bg-[#1D4ED8]/95 text-white'
+                    : 'bg-[#0F2242]/95 text-[#FACC15] border border-[#FACC15]/60'
               }`}
             >
-              {hasCourseAccess ? (
+              {hasCourseAccess || hasPreview ? (
                 <Play className="w-5 h-5 ml-0.5" />
               ) : (
                 <Lock className="w-5 h-5" />
@@ -168,7 +174,9 @@ export function StorefrontView({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
               <span className="text-[#1D4ED8] font-semibold truncate">{course.category}</span>
-              <span className="shrink-0">{course.level}</span>
+              <span className="shrink-0">
+                {hasPreview ? 'Preview Materi 1' : course.level}
+              </span>
             </div>
             <button
               type="button"
@@ -203,13 +211,20 @@ export function StorefrontView({
               className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 hasCourseAccess
                   ? 'bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white'
-                  : 'bg-[#EEF2F7] text-[#0F2242] border border-[#CBD5E1] hover:border-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
+                  : hasPreview
+                    ? 'bg-[#1D4ED8] text-white hover:bg-[#0F2242]'
+                    : 'bg-[#EEF2F7] text-[#0F2242] border border-[#CBD5E1] hover:border-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
               }`}
             >
               {hasCourseAccess ? (
                 <>
                   <Play className="w-3.5 h-3.5" />
                   Tonton
+                </>
+              ) : hasPreview ? (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  Preview
                 </>
               ) : (
                 <>
@@ -402,21 +417,21 @@ export function StorefrontView({
                 </div>
                 <div>
                   <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#1D4ED8]">
+                    {publishedCourses.length}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Kelas &amp; eCourse Video</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#A16207]">
                     {publishedArticles.length}
                   </p>
                   <p className="text-xs sm:text-sm text-[#334155] mt-1">Artikel Jurnal Terbit</p>
                 </div>
                 <div>
-                  <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#A16207]">
-                    98,4%
-                  </p>
-                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Kepuasan Klien 2026</p>
-                </div>
-                <div>
                   <p className="font-mono text-2xl sm:text-3xl font-semibold tabular-nums text-[#0F2242]">
-                    24 Jam
+                    1x Beli
                   </p>
-                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Dukungan Implementasi</p>
+                  <p className="text-xs sm:text-sm text-[#334155] mt-1">Buka Semua Kelas &amp; Bonus</p>
                 </div>
               </div>
             </section>
@@ -458,6 +473,69 @@ export function StorefrontView({
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
                 {publishedProducts.slice(0, 3).map(renderProductCard)}
+              </div>
+            </section>
+
+            {/* Featured Kelas & eCourse */}
+            <section className="max-w-[1200px] mx-auto px-5 sm:px-8 pb-16 sm:pb-20 space-y-10">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#D9E1EC] pb-5">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[#1D4ED8]">Bonus Pembelian Produk</p>
+                  <h2 className="font-serif text-3xl font-semibold text-[#0F172A]">Kelas &amp; eCourse Unggulan</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('courses')}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4ED8] hover:text-[#B91C1C] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Lihat Semua Kelas
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {publishedCourses.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                  {publishedCourses.slice(0, 3).map(renderCourseCard)}
+                </div>
+              ) : (
+                <div className="py-14 text-center bg-white border border-[#D9E1EC] space-y-2 px-6">
+                  <p className="font-serif text-xl text-[#0F2242]">Kelas &amp; eCourse segera hadir</p>
+                  <p className="text-sm text-[#64748B]">
+                    Materi video pilihan akan tampil di sini setelah diterbitkan melalui Dashboard.
+                  </p>
+                </div>
+              )}
+
+              <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 overflow-hidden">
+                <div className="triad-rule w-full" aria-hidden="true" />
+                <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5">
+                  <div className="space-y-1.5 max-w-2xl">
+                    <p className="text-xs font-semibold text-[#FACC15]">1x Beli · Akses Semua Kelas</p>
+                    <h3 className="font-serif text-xl sm:text-2xl font-semibold text-white">
+                      Beli 1 Produk, Langsung Buka Semua Kelas &amp; eCourse
+                    </h3>
+                    <p className="text-sm text-[#CBD5E1] leading-relaxed">
+                      Tonton gratis preview Materi 1 sebelum membeli. Begitu salah satu produk berstatus Dibayar atau Selesai, seluruh {publishedCourses.length > 0 ? `${publishedCourses.length} ` : ''}kelas video, Aset Digital Plus, dan Extra Bonus otomatis terbuka di Dashboard Anda.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('products')}
+                      className="px-5 py-2.5 text-xs font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Pilih Produk
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('courses')}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold border border-[#93C5FD]/60 text-white hover:bg-[#163366] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Jelajahi Kelas
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -909,9 +987,6 @@ export function StorefrontView({
             </button>
             <button type="button" onClick={() => onNavigate('disclaimer')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Disclaimer
-            </button>
-            <button type="button" onClick={() => onNavigate('admin')} className="text-[#FACC15] hover:text-white transition-colors cursor-pointer">
-              Dashboard Admin
             </button>
           </div>
         </div>

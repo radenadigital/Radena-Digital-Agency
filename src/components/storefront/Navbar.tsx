@@ -15,7 +15,6 @@ const NAV_ITEMS: Array<{ view: AppView; label: string; hideOnTablet?: boolean }>
   { view: 'portfolio', label: 'Portofolio' },
   { view: 'tools', label: 'Tools' },
   { view: 'articles', label: 'Artikel' },
-  { view: 'my-orders', label: 'Pesanan' },
   { view: 'faq', label: 'FAQ', hideOnTablet: true },
   { view: 'disclaimer', label: 'Disclaimer', hideOnTablet: true },
 ];
@@ -121,7 +120,7 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
               onClick={() => handleNav('admin')}
               className="w-full py-3 text-sm font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors cursor-pointer"
             >
-              {isSignedIn ? 'Dashboard Admin' : 'Login'}
+              {isSignedIn ? 'Dashboard' : 'Login'}
             </button>
           </div>
         </div>

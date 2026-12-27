@@ -73,6 +73,8 @@ export interface Order {
   status: OrderStatus;
   deliveryUrl?: string;
   deliveryNote?: string;
+  paymentNote?: string;
+  paymentConfirmedAt?: Timestamp | string | null;
   createdAt?: Timestamp | string | null;
   updatedAt?: Timestamp | string | null;
 }
@@ -193,6 +195,7 @@ export interface Course {
   duration?: string;
   lessonCount?: number;
   youtubeUrl: string;
+  previewYoutubeUrl?: string;
   shortDesc: string;
   description: string;
   imageUrl: string;
@@ -200,6 +203,12 @@ export interface Course {
   status: PublishStatus;
   authorId: string;
   createdAt?: Timestamp | string | null;
+  updatedAt?: Timestamp | string | null;
+}
+
+export interface CoursePrivate {
+  id: string;
+  youtubeUrl: string;
   updatedAt?: Timestamp | string | null;
 }
 

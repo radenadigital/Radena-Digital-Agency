@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, MessageCircle, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, GraduationCap, MessageCircle, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import type { Order, OrderStatus, Product, ProductAccess, SiteSettings, UserProfile } from '../../types/cms';
 import {
   ORDER_STATUS_COLORS,
@@ -17,8 +17,11 @@ interface OrdersPanelProps {
   users: UserProfile[];
   settings: SiteSettings;
   isAdmin: boolean;
+  hasCourseAccess?: boolean;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onConfirmPayment?: (orderId: string, paymentNote: string) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
+  onOpenCourseAccess?: () => void;
   onCreateManualOrder: (payload: {
     customerName: string;
     customerEmail: string;
@@ -40,11 +43,18 @@ export function OrdersPanel({
   users,
   settings,
   isAdmin,
+  hasCourseAccess = false,
   onUpdateStatus,
+  onConfirmPayment,
   onDeleteOrder,
+  onOpenCourseAccess,
   onCreateManualOrder,
 }: OrdersPanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmOrder, setConfirmOrder] = useState<Order | null>(null);
+  const [paymentNoteInput, setPaymentNoteInput] = useState('');
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -165,24 +175,40 @@ export function OrdersPanel({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Daftar Transaksi &amp; Pesanan</h2>
+          <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
+            {isAdmin ? 'Daftar Transaksi & Pesanan' : 'Riwayat Pesanan Saya'}
+          </h2>
           <p className="text-sm text-[#64748B] mt-1">
-            Perbarui status pembayaran atau catat transaksi baru untuk memperbarui grafik penjualan.
+            {isAdmin
+              ? 'Perbarui status pembayaran, cek konfirmasi transfer pelanggan, atau catat transaksi baru.'
+              : 'Pantau status pesanan Anda dan kirim konfirmasi pembayaran agar Admin segera membuka akses produk & seluruh Kelas.'}
           </p>
         </div>
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              setErrorMsg('');
-              setModalOpen(true);
-            }}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            Catat Penjualan
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+          {!isAdmin && hasCourseAccess && onOpenCourseAccess && (
+            <button
+              type="button"
+              onClick={onOpenCourseAccess}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#1D4ED8] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <GraduationCap className="w-4 h-4" />
+              Buka Akses Kelas
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Catat Penjualan
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter & Search Toolbar */}
@@ -245,7 +271,7 @@ export function OrdersPanel({
                 <th className="py-3 px-4">Periode</th>
                 <th className="py-3 px-4 text-right">Total</th>
                 <th className="py-3 px-4">Status</th>
-                {isAdmin && <th className="py-3 px-4 text-right">Aksi</th>}
+                <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F7]">
@@ -285,6 +311,15 @@ export function OrdersPanel({
                       <p className="text-xs text-[#64748B]">
                         {order.category} · {order.quantity}x
                       </p>
+                      {order.paymentNote && (
+                        <div className="mt-1.5 bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-1 text-[11px] text-[#1E3A8A] max-w-[240px]">
+                          <span className="font-semibold inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-[#15803D]" />
+                            Konfirmasi Bayar:
+                          </span>{' '}
+                          <span className="break-words">{order.paymentNote}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-[#64748B] whitespace-nowrap">{order.monthKey}</td>
                     <td className="py-3 px-4 font-mono text-xs tabular-nums text-right whitespace-nowrap">
@@ -315,8 +350,8 @@ export function OrdersPanel({
                         </span>
                       )}
                     </td>
-                    {isAdmin && (
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      {isAdmin ? (
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -363,8 +398,37 @@ export function OrdersPanel({
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
-                      </td>
-                    )}
+                      ) : (
+                        <div className="inline-flex items-center gap-2">
+                          {order.status === 'pending' && onConfirmPayment && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmOrder(order);
+                                setPaymentNoteInput(order.paymentNote || '');
+                                setPaymentError('');
+                              }}
+                              className={`px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                order.paymentNote
+                                  ? 'border border-[#15803D] text-[#15803D] bg-[#F0FDF4] hover:bg-[#DCFCE7]'
+                                  : 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
+                              }`}
+                            >
+                              {order.paymentNote ? 'Ubah Bukti Bayar' : 'Konfirmasi Sudah Bayar'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setReceiptOrder(order)}
+                            title="Lihat nota pesanan"
+                            aria-label={`Lihat nota ${order.orderCode}`}
+                            className="p-1.5 text-[#0F2242] hover:bg-[#EEF2F7] transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -383,6 +447,108 @@ export function OrdersPanel({
         settings={settings}
         onClose={() => setReceiptOrder(null)}
       />
+
+      {confirmOrder && onConfirmPayment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/70 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Pembayaran"
+        >
+          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-md shadow-2xl">
+            <div className="triad-rule w-full" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30">
+              <div>
+                <p className="text-[11px] font-mono text-[#FACC15]">{confirmOrder.orderCode}</p>
+                <h3 className="font-serif text-lg font-semibold">Konfirmasi Sudah Bayar</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmOrder(null)}
+                aria-label="Tutup form konfirmasi pembayaran"
+                className="text-[#E2E8F0] hover:text-[#FACC15] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPaymentError('');
+                const cleanNote = paymentNoteInput.trim().slice(0, 400);
+                if (cleanNote.length < 5) {
+                  setPaymentError('Tuliskan minimal 5 karakter (contoh: nama pengirim, bank/e-wallet, atau nomor referensi).');
+                  return;
+                }
+                setPaymentSaving(true);
+                try {
+                  await onConfirmPayment(confirmOrder.id, cleanNote);
+                  setConfirmOrder(null);
+                } catch (err) {
+                  setPaymentError(err instanceof Error ? err.message : 'Gagal mengirim konfirmasi pembayaran.');
+                } finally {
+                  setPaymentSaving(false);
+                }
+              }}
+              className="p-6 space-y-4"
+            >
+              <div className="bg-white border border-[#D9E1EC] p-3 text-xs space-y-1">
+                <p className="font-medium text-[#0F172A]">{confirmOrder.productTitle}</p>
+                <p className="font-mono font-semibold text-[#B91C1C]">
+                  Total: {formatIDR(confirmOrder.totalAmount)}
+                </p>
+                {settings.paymentInfo && (
+                  <p className="text-[11px] text-[#64748B] whitespace-pre-line pt-1 border-t border-[#EEF2F7]">
+                    {settings.paymentInfo}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="payment-note-input"
+                  className="block text-xs font-medium text-[#334155] mb-1.5"
+                >
+                  Catatan Bukti Transfer (Pengirim, Bank/E-Wallet, No. Ref)
+                </label>
+                <textarea
+                  id="payment-note-input"
+                  rows={3}
+                  required
+                  maxLength={400}
+                  value={paymentNoteInput}
+                  onChange={(e) => setPaymentNoteInput(e.target.value)}
+                  placeholder="Contoh: BCA a.n. Budi Santoso, transfer Rp 49.000 jam 14:20, ref 882193"
+                  className="w-full px-3 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              {paymentError && (
+                <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] p-2.5">
+                  {paymentError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmOrder(null)}
+                  className="px-4 py-2 text-xs font-medium border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={paymentSaving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                >
+                  {paymentSaving ? 'Mengirim...' : 'Kirim Konfirmasi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/70 backdrop-blur-[2px]" role="dialog" aria-modal="true">
