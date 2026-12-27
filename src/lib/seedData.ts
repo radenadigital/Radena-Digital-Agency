@@ -1,4 +1,5 @@
 import type { Article, Order, Product, SiteSettings } from '../types/cms';
+import { DEFAULT_PAYMENT_INFO_TEXT } from '../components/common/PaymentInstructionsCard';
 
 export const ASSET_IMAGES = {
   hero: '/src/assets/images/hero_triad_studio_1798178990812.jpg',
@@ -49,8 +50,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   aboutBody:
     'Radena Digital memadukan layanan website UMKM, portal Mesin Aset Digital (e-book interaktif, e-course, dan tools web praktis), serta jurnal edukasi AI dan bisnis. Seluruh katalog, artikel, pelanggan, dan statistik penjualan dikelola rapi dalam satu dashboard terpadu—selaras dengan semangat Your Alternative Digital Solutions.',
   contactEmail: 'radena.digital@gmail.com',
-  whatsappNumber: '6285811391953',
-  paymentInfo: 'Instruksi transfer bank / QRIS akan dikirimkan melalui WhatsApp setelah pesanan dikonfirmasi admin.',
+  whatsappNumber: '6282297658084',
+  paymentInfo: DEFAULT_PAYMENT_INFO_TEXT,
 };
 
 export const PREVIEW_PRODUCTS: Product[] = [

@@ -70,7 +70,7 @@ export function PortfolioView({ settings, onNavigate }: PortfolioViewProps) {
     }
   };
 
-  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6285811391953');
+  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6282297658084');
   const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(
     'Halo Admin Radena Digital, saya tertarik membuat website/landing page seperti di halaman Portofolio.'
   )}`;

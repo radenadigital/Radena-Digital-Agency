@@ -234,7 +234,7 @@ export function FaqView({ settings, onNavigate }: FaqViewProps) {
     }
   };
 
-  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6285811391953');
+  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6282297658084');
   const waMessage = encodeURIComponent(
     'Halo Admin Radena Digital, saya sudah membaca halaman FAQ namun masih ada pertanyaan yang ingin saya konsultasikan.'
   );

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock } from 'lucide-react';
 import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
@@ -21,8 +21,11 @@ interface StorefrontViewProps {
   user: User | null;
   isAdmin?: boolean;
   hasCourseAccess?: boolean;
+  ownedProductIds?: Set<string>;
+  pendingProductIds?: Set<string>;
   cartCount: number;
   onNavigate: (view: AppView) => void;
+  onOpenProductAccess?: () => void;
   onOpenCart: () => void;
   onSelectProduct: (product: Product) => void;
   onSelectCourse: (course: Course) => void;
@@ -42,8 +45,11 @@ export function StorefrontView({
   user,
   isAdmin = false,
   hasCourseAccess = false,
+  ownedProductIds,
+  pendingProductIds,
   cartCount,
   onNavigate,
+  onOpenProductAccess,
   onOpenCart,
   onSelectProduct,
   onSelectCourse,
@@ -239,65 +245,105 @@ export function StorefrontView({
     );
   };
 
-  const renderProductCard = (product: Product) => (
-    <article
-      key={product.id}
-      className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/60"
-    >
-      <button
-        type="button"
-        onClick={() => onSelectProduct(product)}
-        className="block w-full aspect-[4/3] overflow-hidden bg-[#0F2242] cursor-pointer text-left"
+  const renderProductCard = (product: Product) => {
+    const isOwned = Boolean(ownedProductIds?.has(product.id));
+    const isPending = !isOwned && Boolean(pendingProductIds?.has(product.id));
+    return (
+      <article
+        key={product.id}
+        className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/60"
       >
-        <SafeImage
-          src={product.imageUrl}
-          alt={product.title}
-          fallbackTitle={product.title}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-        />
-      </button>
+        <button
+          type="button"
+          onClick={() => onSelectProduct(product)}
+          className="relative block w-full aspect-[4/3] overflow-hidden bg-[#0F2242] cursor-pointer text-left"
+        >
+          <SafeImage
+            src={product.imageUrl}
+            alt={product.title}
+            fallbackTitle={product.title}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+          {isOwned && (
+            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#15803D] text-white shadow-sm">
+              <CheckCircle2 className="w-3 h-3" />
+              Sudah Dimiliki
+            </span>
+          )}
+          {isPending && (
+            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#FACC15] text-[#0F172A] shadow-sm">
+              <Clock className="w-3 h-3" />
+              Menunggu Bayar
+            </span>
+          )}
+        </button>
 
-      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
-            <span className="text-[#1D4ED8] font-semibold">{product.category}</span>
-            <span>{product.stock > 0 ? 'Tersedia' : 'Habis'}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onSelectProduct(product)}
-            className="text-left block w-full cursor-pointer"
-          >
-            <h3 className="font-serif text-[19px] font-semibold text-[#0F172A] leading-snug group-hover:text-[#B91C1C] transition-colors">
-              {product.title}
-            </h3>
-          </button>
-          <p className="text-sm text-[#334155] line-clamp-2 leading-relaxed">{product.shortDesc}</p>
-        </div>
-
-        <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
-          <div>
-            <p className="font-mono text-[15px] font-semibold tabular-nums text-[#B91C1C]">
-              {formatIDR(product.price)}
-            </p>
-            {product.comparePrice && product.comparePrice > product.price && (
-              <p className="font-mono text-xs tabular-nums text-[#64748B] line-through">
-                {formatIDR(product.comparePrice)}
-              </p>
+        <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
+              <span className="text-[#1D4ED8] font-semibold">{product.category}</span>
+              <span>{product.stock > 0 ? 'Tersedia' : 'Habis'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product)}
+              className="text-left block w-full cursor-pointer"
+            >
+              <h3 className="font-serif text-[19px] font-semibold text-[#0F172A] leading-snug group-hover:text-[#B91C1C] transition-colors">
+                {product.title}
+              </h3>
+            </button>
+            <p className="text-sm text-[#334155] line-clamp-2 leading-relaxed">{product.shortDesc}</p>
+            {isOwned && (
+              <button
+                type="button"
+                onClick={() => (onOpenProductAccess ? onOpenProductAccess() : onNavigate('my-orders'))}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D] hover:underline cursor-pointer"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                Buka akses di Dashboard
+              </button>
+            )}
+            {isPending && (
+              <button
+                type="button"
+                onClick={() => onNavigate('my-orders')}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#A16207] hover:underline cursor-pointer"
+              >
+                <Clock className="w-3 h-3" />
+                Cek status &amp; konfirmasi bayar
+              </button>
             )}
           </div>
-          <button
-            type="button"
-            disabled={product.stock <= 0}
-            onClick={() => onAddToCart(product, 1)}
-            className="px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Pesan
-          </button>
+
+          <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
+            <div>
+              <p className="font-mono text-[15px] font-semibold tabular-nums text-[#B91C1C]">
+                {formatIDR(product.price)}
+              </p>
+              {product.comparePrice && product.comparePrice > product.price && (
+                <p className="font-mono text-xs tabular-nums text-[#64748B] line-through">
+                  {formatIDR(product.comparePrice)}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={product.stock <= 0}
+              onClick={() => onAddToCart(product, 1)}
+              className={`px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
+                isOwned || isPending
+                  ? 'border border-[#0F2242] bg-white text-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15]'
+                  : 'bg-[#0F2242] text-[#FACC15] hover:bg-[#B91C1C] hover:text-white'
+              }`}
+            >
+              {isOwned || isPending ? 'Pesan Lagi' : 'Pesan'}
+            </button>
+          </div>
         </div>
-      </div>
-    </article>
-  );
+      </article>
+    );
+  };
 
   const renderArticleCard = (article: Article) => (
     <article

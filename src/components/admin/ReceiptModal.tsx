@@ -8,6 +8,13 @@ import {
   formatIDR,
   normalizeWhatsAppNumber,
 } from '../../lib/formatters';
+import {
+  BANK_ACCOUNTS,
+  EWALLET_ACCOUNTS,
+  PAYMENT_ACCOUNT_NAME,
+  QRIS_MERCHANT_NAME,
+  QRIS_NMID,
+} from '../common/PaymentInstructionsCard';
 
 interface ReceiptModalProps {
   order: Order | null;
@@ -149,11 +156,37 @@ export function ReceiptModal({ order, buyerPhone, settings, onClose }: ReceiptMo
             </div>
 
             {/* Footer Note */}
-            <div className="pt-5 border-t border-[#D9E1EC] space-y-1.5 text-xs text-[#64748B]">
-              {settings.paymentInfo && (
-                <p className="text-[#334155] leading-relaxed whitespace-pre-line">
-                  <strong className="text-[#0F2242]">Info Pembayaran:</strong> {settings.paymentInfo}
-                </p>
+            <div className="pt-5 border-t border-[#D9E1EC] space-y-2.5 text-xs text-[#64748B]">
+              {order.status === 'pending' ? (
+                <div className="bg-[#F8FAFC] border border-[#D9E1EC] p-3 space-y-1.5 text-[11px] text-[#334155]">
+                  <p className="font-semibold text-[#0F2242]">
+                    Instruksi Pembayaran An. {PAYMENT_ACCOUNT_NAME}:
+                  </p>
+                  <p>
+                    <strong className="text-[#0F2242]">Transfer Bank:</strong>{' '}
+                    {BANK_ACCOUNTS.map((b) => `${b.label} ${b.displayNumber}`).join(' · ')}
+                  </p>
+                  <p>
+                    <strong className="text-[#0F2242]">e-Wallet:</strong>{' '}
+                    {EWALLET_ACCOUNTS.map((w) => `${w.label} ${w.displayNumber}`).join(' · ')}
+                  </p>
+                  <p>
+                    <strong className="text-[#0F2242]">QRIS:</strong> {QRIS_MERCHANT_NAME} (NMID:{' '}
+                    {QRIS_NMID})
+                  </p>
+                  <p className="text-[#713F12] bg-[#FEFCE8] border border-[#FDE047] px-2.5 py-1.5 mt-1">
+                    Setelah selesai melakukan transaksi pembayaran, silakan{' '}
+                    <strong className="text-[#15803D]">Konfirmasi via WhatsApp</strong> untuk proses{' '}
+                    <strong>Aktivasi Produk</strong>.
+                  </p>
+                </div>
+              ) : (
+                settings.paymentInfo &&
+                !settings.paymentInfo.startsWith('Instruksi transfer bank / QRIS akan dikirimkan') && (
+                  <p className="text-[#334155] leading-relaxed whitespace-pre-line">
+                    <strong className="text-[#0F2242]">Info Pembayaran:</strong> {settings.paymentInfo}
+                  </p>
+                )
               )}
               <p className="pt-1">
                 Terima kasih telah berbelanja di <strong className="text-[#0F2242]">Radena Digital</strong> · {settings.contactEmail}

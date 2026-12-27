@@ -1,16 +1,28 @@
 import { useState } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
+import { CheckCircle2, Clock, Minus, Plus, X } from 'lucide-react';
 import type { Product } from '../../types/cms';
 import { formatIDR } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  isOwned?: boolean;
+  isPending?: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number) => void;
+  onOpenAccess?: () => void;
+  onViewMyOrders?: () => void;
 }
 
-export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDetailModalProps) {
+export function ProductDetailModal({
+  product,
+  isOwned = false,
+  isPending = false,
+  onClose,
+  onAddToCart,
+  onOpenAccess,
+  onViewMyOrders,
+}: ProductDetailModalProps) {
   const [qty, setQty] = useState(1);
 
   if (!product) return null;
@@ -33,8 +45,20 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
           <X className="w-4 h-4" />
         </button>
 
-        <div className="bg-[#0F2242] aspect-[4/3] md:aspect-auto md:h-full">
+        <div className="relative bg-[#0F2242] aspect-[4/3] md:aspect-auto md:h-full">
           <SafeImage src={product.imageUrl} alt={product.title} fallbackTitle={product.title} />
+          {isOwned && (
+            <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold bg-[#15803D] text-white shadow-sm">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Sudah Dimiliki
+            </span>
+          )}
+          {isPending && (
+            <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold bg-[#FACC15] text-[#0F172A] shadow-sm">
+              <Clock className="w-3.5 h-3.5" />
+              Menunggu Pembayaran
+            </span>
+          )}
         </div>
 
         <div className="p-6 sm:p-8 flex flex-col justify-between space-y-6">
@@ -61,10 +85,52 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
               )}
             </div>
 
+            {isOwned && (
+              <div className="bg-[#F0FDF4] border border-[#BBF7D0] px-3.5 py-3 text-xs text-[#166534] space-y-2">
+                <p className="font-semibold inline-flex items-center gap-1.5 text-[#15803D]">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Produk ini sudah dimiliki di akun Anda
+                </p>
+                <p className="leading-relaxed">
+                  Untuk produk digital sekali beli, aksesnya sudah aktif di Dashboard. Anda tetap bisa memesan lagi jika membutuhkan lisensi tambahan atau layanan berulang.
+                </p>
+                {onOpenAccess && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccess}
+                    className="inline-flex items-center px-3 py-1.5 text-[11px] font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors cursor-pointer"
+                  >
+                    Buka Akses di Dashboard
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isPending && (
+              <div className="bg-[#FEFCE8] border border-[#FDE047] px-3.5 py-3 text-xs text-[#713F12] space-y-2">
+                <p className="font-semibold inline-flex items-center gap-1.5 text-[#A16207]">
+                  <Clock className="w-3.5 h-3.5" />
+                  Pesanan sebelumnya masih menunggu pembayaran
+                </p>
+                <p className="leading-relaxed">
+                  Cek riwayat pesanan Anda untuk menyelesaikan pembayaran atau konfirmasi via WhatsApp agar tidak terjadi pesanan ganda.
+                </p>
+                {onViewMyOrders && (
+                  <button
+                    type="button"
+                    onClick={onViewMyOrders}
+                    className="inline-flex items-center px-3 py-1.5 text-[11px] font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer"
+                  >
+                    Cek Riwayat Pesanan
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">{product.description}</div>
             {product.hasAccessLink && (
               <p className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 leading-relaxed">
-                Produk ini menyertakan tautan akses atau unduh digital khusus yang dikirimkan melalui WhatsApp setelah pembayaran dikonfirmasi.
+                Produk ini menyertakan tautan akses atau unduh digital khusus yang terbuka di Dashboard &amp; WhatsApp setelah pembayaran dikonfirmasi.
               </p>
             )}
           </div>
@@ -101,7 +167,7 @@ export function ProductDetailModal({ product, onClose, onAddToCart }: ProductDet
                 }}
                 className="flex-1 py-2.5 px-5 text-sm font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 transition-colors cursor-pointer min-h-[42px]"
               >
-                Tambah ke Keranjang
+                {isOwned || isPending ? 'Pesan Lagi ke Keranjang' : 'Tambah ke Keranjang'}
               </button>
             </div>
           </div>

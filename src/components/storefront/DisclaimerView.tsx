@@ -104,7 +104,7 @@ const DISCLAIMER_SECTIONS: DisclaimerSection[] = [
 ];
 
 export function DisclaimerView({ settings, onNavigate }: DisclaimerViewProps) {
-  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6285811391953');
+  const waNumber = normalizeWhatsAppNumber(settings.whatsappNumber || '6282297658084');
   const waMessage = encodeURIComponent(
     'Halo Admin Radena Digital, saya ingin menanyakan mengenai ketentuan atau halaman Disclaimer.'
   );

@@ -9,6 +9,7 @@ import {
   formatDateID,
   formatIDR,
 } from '../../lib/formatters';
+import { PaymentInstructionsCard } from '../common/PaymentInstructionsCard';
 
 interface MyOrdersViewProps {
   user: User | null;
@@ -123,11 +124,13 @@ export function MyOrdersView({ user, orders, settings, onSignIn, onNavigate }: M
                 const confirmWaUrl = buildWhatsAppUrl(
                   settings.whatsappNumber,
                   [
-                    'Halo Admin Radena Digital, saya ingin konfirmasi pembayaran untuk pesanan:',
+                    'Halo Admin Radena Digital, saya konfirmasi pembayaran untuk aktivasi produk pesanan:',
                     `Kode Pesanan: ${order.orderCode}`,
                     `Produk: ${order.productTitle} (${order.quantity}x)`,
                     `Total: ${formatIDR(order.totalAmount)}`,
                     `Nama: ${order.customerName}`,
+                    '',
+                    'Saya lampirkan bukti pembayaran agar produk segera diaktifkan. Terima kasih!',
                   ].join('\n')
                 );
 
@@ -155,26 +158,12 @@ export function MyOrdersView({ user, orders, settings, onSignIn, onNavigate }: M
                     </div>
 
                     {order.status === 'pending' && (
-                      <div className="bg-[#FEFCE8] border border-[#FDE047] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1 text-xs text-[#713F12]">
-                          <p className="font-semibold">Menunggu Konfirmasi Pembayaran</p>
-                          <p className="leading-relaxed">
-                            {settings.paymentInfo ||
-                              'Selesaikan pembayaran lalu konfirmasi ke WhatsApp admin agar akses produk segera dibuka.'}
-                          </p>
-                        </div>
-                        {confirmWaUrl && (
-                          <a
-                            href={confirmWaUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors whitespace-nowrap shrink-0"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            Konfirmasi WA
-                          </a>
-                        )}
-                      </div>
+                      <PaymentInstructionsCard
+                        title="Menunggu Pembayaran & Konfirmasi WA"
+                        paymentNote={settings.paymentInfo}
+                        whatsappUrl={confirmWaUrl}
+                        whatsappLabel="Konfirmasi via WA untuk Aktivasi"
+                      />
                     )}
 
                     {isUnlocked && hasValidDeliveryUrl && (

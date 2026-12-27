@@ -9,6 +9,10 @@ import {
   normalizeWhatsAppNumber,
 } from '../../lib/formatters';
 import { ReceiptModal } from './ReceiptModal';
+import {
+  DEFAULT_PAYMENT_INFO_TEXT,
+  PaymentInstructionsCard,
+} from '../common/PaymentInstructionsCard';
 
 interface OrdersPanelProps {
   orders: Order[];
@@ -294,7 +298,11 @@ export function OrdersPanel({
                       `Kode: ${order.orderCode}`,
                       `Produk: ${order.productTitle}`,
                       `Total: ${formatIDR(order.totalAmount)}`,
-                      settings.paymentInfo ? `\n${settings.paymentInfo}` : '',
+                      '',
+                      settings.paymentInfo &&
+                        !settings.paymentInfo.startsWith('Instruksi transfer bank / QRIS akan dikirimkan')
+                        ? settings.paymentInfo
+                        : DEFAULT_PAYMENT_INFO_TEXT,
                     ].join('\n');
                 const waBuyerUrl = buildWhatsAppUrl(buyerPhone, waText);
 
@@ -455,9 +463,9 @@ export function OrdersPanel({
           aria-modal="true"
           aria-label="Konfirmasi Pembayaran"
         >
-          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-md shadow-2xl">
-            <div className="triad-rule w-full" aria-hidden="true" />
-            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30">
+          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl">
+            <div className="triad-rule w-full shrink-0" aria-hidden="true" />
+            <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30 shrink-0">
               <div>
                 <p className="text-[11px] font-mono text-[#FACC15]">{confirmOrder.orderCode}</p>
                 <h3 className="font-serif text-lg font-semibold">Konfirmasi Sudah Bayar</h3>
@@ -490,19 +498,35 @@ export function OrdersPanel({
                   setPaymentSaving(false);
                 }
               }}
-              className="p-6 space-y-4"
+              className="p-5 sm:p-6 space-y-4 overflow-y-auto"
             >
               <div className="bg-white border border-[#D9E1EC] p-3 text-xs space-y-1">
                 <p className="font-medium text-[#0F172A]">{confirmOrder.productTitle}</p>
                 <p className="font-mono font-semibold text-[#B91C1C]">
                   Total: {formatIDR(confirmOrder.totalAmount)}
                 </p>
-                {settings.paymentInfo && (
-                  <p className="text-[11px] text-[#64748B] whitespace-pre-line pt-1 border-t border-[#EEF2F7]">
-                    {settings.paymentInfo}
-                  </p>
-                )}
               </div>
+
+              <PaymentInstructionsCard
+                compact
+                title="Rekening, e-Wallet & QRIS Resmi"
+                paymentNote={settings.paymentInfo}
+                whatsappUrl={buildWhatsAppUrl(
+                  settings.whatsappNumber,
+                  [
+                    'Halo Admin Radena Digital, saya konfirmasi pembayaran untuk aktivasi produk:',
+                    `Kode Pesanan: ${confirmOrder.orderCode}`,
+                    `Produk: ${confirmOrder.productTitle}`,
+                    `Total: ${formatIDR(confirmOrder.totalAmount)}`,
+                    paymentNoteInput.trim() ? `Catatan Bayar: ${paymentNoteInput.trim()}` : '',
+                    '',
+                    'Mohon cek & aktivasi produk saya. Terima kasih!',
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                )}
+                whatsappLabel="Konfirmasi via WA untuk Aktivasi"
+              />
 
               <div>
                 <label

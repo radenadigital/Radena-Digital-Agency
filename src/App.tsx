@@ -152,8 +152,25 @@ export function RadenaApp() {
   );
   const isAdmin = isBootstrappedAdmin || isAdminSentinel || userRole === 'admin';
   const canEditCms = isAdmin || userRole === 'editor';
-  const hasPaidOrder = orders.some((o) => o.status === 'paid' || o.status === 'completed');
+  const hasPaidOrder = orders.some(
+    (o) => (!user || o.buyerUid === user.uid) && (o.status === 'paid' || o.status === 'completed')
+  );
   const hasCourseAccess = canEditCms || courseAccessGranted || hasPaidOrder;
+
+  const { ownedProductIds, pendingProductIds } = useMemo(() => {
+    const owned = new Set<string>();
+    const pending = new Set<string>();
+    if (!user) return { ownedProductIds: owned, pendingProductIds: pending };
+    for (const o of orders) {
+      if (o.buyerUid !== user.uid || !o.productId) continue;
+      if (o.status === 'paid' || o.status === 'completed') {
+        owned.add(o.productId);
+      } else if (o.status === 'pending') {
+        pending.add(o.productId);
+      }
+    }
+    return { ownedProductIds: owned, pendingProductIds: pending };
+  }, [orders, user]);
 
   // Load public content (products, articles, site settings)
   const fetchPublicData = useCallback(async () => {
@@ -194,10 +211,15 @@ export function RadenaApp() {
       const settingsSnap = await getDoc(doc(db, 'siteSettings', 'main'));
       if (settingsSnap.exists()) {
         const data = settingsSnap.data() as SiteSettings;
+        const storedWa = data.whatsappNumber?.trim() || '';
+        const normalizedStoredWa = normalizeWhatsAppNumber(storedWa);
         setSettings({
           ...DEFAULT_SITE_SETTINGS,
           ...data,
-          whatsappNumber: data.whatsappNumber?.trim() || DEFAULT_SITE_SETTINGS.whatsappNumber,
+          whatsappNumber:
+            !normalizedStoredWa || normalizedStoredWa === '6285811391953'
+              ? DEFAULT_SITE_SETTINGS.whatsappNumber
+              : storedWa,
         });
       }
     } catch (err) {
@@ -1903,6 +1925,8 @@ export function RadenaApp() {
             user={user}
             isAdmin={isAdmin}
             hasCourseAccess={hasCourseAccess}
+            ownedProductIds={ownedProductIds}
+            pendingProductIds={pendingProductIds}
             cartCount={cartCount}
             isPreviewData={isPreviewData}
             onNavigate={(view) => {
@@ -1912,6 +1936,11 @@ export function RadenaApp() {
               } else {
                 setCurrentView(view);
               }
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenProductAccess={() => {
+              setRequestedAdminTab('access');
+              setCurrentView('admin');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenCart={() => setCartOpen(true)}
@@ -1936,6 +1965,8 @@ export function RadenaApp() {
         onClose={() => setCartOpen(false)}
         items={cart}
         settings={settings}
+        ownedProductIds={ownedProductIds}
+        pendingProductIds={pendingProductIds}
         onUpdateQty={handleUpdateCartQty}
         onRemove={handleRemoveCartItem}
         onCheckout={handleCheckout}
@@ -1946,12 +1977,35 @@ export function RadenaApp() {
           setCurrentView('admin');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenProductAccess={() => {
+          setRequestedAdminTab('access');
+          setCurrentView('admin');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       />
 
       <ProductDetailModal
         product={selectedProduct}
+        isOwned={selectedProduct ? ownedProductIds.has(selectedProduct.id) : false}
+        isPending={
+          selectedProduct
+            ? !ownedProductIds.has(selectedProduct.id) && pendingProductIds.has(selectedProduct.id)
+            : false
+        }
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+        onOpenAccess={() => {
+          setSelectedProduct(null);
+          setRequestedAdminTab('access');
+          setCurrentView('admin');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onViewMyOrders={() => {
+          setSelectedProduct(null);
+          setRequestedAdminTab('orders');
+          setCurrentView('admin');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       />
 
       <CoursePlayerModal
