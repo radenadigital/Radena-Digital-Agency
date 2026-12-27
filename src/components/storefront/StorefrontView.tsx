@@ -10,6 +10,7 @@ import { MyOrdersView } from './MyOrdersView';
 import { PortfolioView } from './PortfolioView';
 import { FaqView } from './FaqView';
 import { DisclaimerView } from './DisclaimerView';
+import { AboutView } from './AboutView';
 
 interface StorefrontViewProps {
   currentView: AppView;
@@ -620,13 +621,18 @@ export function StorefrontView({
                   />
                 </div>
                 <div className="lg:col-span-7 space-y-5 lg:pl-4">
-                  <p className="text-xs font-semibold text-[#1D4ED8]">Tentang Radena Digital</p>
+                  <p className="text-xs font-semibold text-[#1D4ED8]">
+                    Tentang Radena Digital · Hadir Sejak 2021
+                  </p>
                   <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F172A] leading-tight">
                     {settings.aboutTitle}
                   </h2>
                   <div className="triad-rule w-20" aria-hidden="true" />
                   <p className="text-[15.5px] text-[#334155] leading-[1.75] max-w-[60ch]">
                     {settings.aboutBody}
+                  </p>
+                  <p className="text-xs font-mono text-[#0F2242] bg-white border border-[#D9E1EC] px-3 py-2 inline-block">
+                    Legalitas NIB: <strong className="text-[#B91C1C]">1207220048734</strong> · KBLI 62090
                   </p>
                   <div className="pt-2 flex flex-wrap items-center gap-5">
                     <button
@@ -920,50 +926,7 @@ export function StorefrontView({
 
         {/* ABOUT VIEW */}
         {currentView === 'about' && (
-          <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-14 sm:py-20 space-y-14">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-              <div className="lg:col-span-7 space-y-6 flex flex-col justify-center">
-                <p className="text-xs font-semibold text-[#1D4ED8]">Profil Ekosistem</p>
-                <h1 className="font-serif text-3xl sm:text-5xl font-semibold text-[#0F172A] leading-[1.15]">
-                  {settings.aboutTitle}
-                </h1>
-                <div className="triad-rule w-28" aria-hidden="true" />
-                <p className="text-base text-[#334155] leading-[1.8] max-w-[60ch]">{settings.aboutBody}</p>
-                <div className="pt-2 text-sm text-[#334155] space-y-1">
-                  <p className="font-medium text-[#0F2242]">Kontak Resmi</p>
-                  <p className="font-mono text-sm text-[#B91C1C]">{settings.contactEmail}</p>
-                </div>
-              </div>
-              <div className="lg:col-span-5 aspect-[4/3] lg:aspect-auto overflow-hidden bg-[#0F2242]">
-                <SafeImage
-                  src={ASSET_IMAGES.brandKit}
-                  alt="Identitas studio Radena Digital"
-                  fallbackTitle="Radena Digital"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-10 border-t border-[#D9E1EC]">
-              <div className="space-y-2.5">
-                <h2 className="font-serif text-xl font-semibold text-[#B91C1C]">01. E-Book &amp; E-Course Interaktif</h2>
-                <p className="text-sm text-[#334155] leading-relaxed">
-                  Materi edukasi keuangan, produktivitas, dan aset digital yang dilengkapi simulator serta checklist siap praktik.
-                </p>
-              </div>
-              <div className="space-y-2.5">
-                <h2 className="font-serif text-xl font-semibold text-[#A16207]">02. Tools Web &amp; Jasa UMKM</h2>
-                <p className="text-sm text-[#334155] leading-relaxed">
-                  Perangkat utilitas praktis, direktori prompt AI, serta paket pembuatan website UMKM yang rapi dan ramah pencarian.
-                </p>
-              </div>
-              <div className="space-y-2.5">
-                <h2 className="font-serif text-xl font-semibold text-[#1D4ED8]">03. CMS, Pelanggan &amp; Analitik</h2>
-                <p className="text-sm text-[#334155] leading-relaxed">
-                  Kelola katalog, artikel edukasi, direktori pelanggan, pesanan, dan grafik statistik penjualan dalam satu domain terpadu.
-                </p>
-              </div>
-            </div>
-          </section>
+          <AboutView settings={settings} onNavigate={onNavigate} />
         )}
 
         {/* PORTFOLIO VIEW */}
