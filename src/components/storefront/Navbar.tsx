@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import type { AppView } from '../../types/cms';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 interface NavbarProps {
   currentView: AppView;
@@ -114,7 +115,8 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
           >
             Tentang
           </button>
-          <div className="pt-3 border-t border-[#2563EB]/30">
+          <div className="pt-3 border-t border-[#2563EB]/30 space-y-2.5">
+            <PWAInstallButton variant="mobile-menu" onAfterClick={() => setMobileOpen(false)} />
             <button
               type="button"
               onClick={() => handleNav('admin')}

@@ -5,6 +5,8 @@ import type { AppView, Article, Course, Order, Product, SiteSettings } from '../
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
+import { PWAInstallButton } from '../common/PWAInstallButton';
+import { OfflineIndicator } from '../common/OfflineIndicator';
 import { FinancialCalculatorView } from './FinancialCalculatorView';
 import { MyOrdersView } from './MyOrdersView';
 import { PortfolioView } from './PortfolioView';
@@ -994,9 +996,11 @@ export function StorefrontView({
             <button type="button" onClick={() => onNavigate('disclaimer')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Disclaimer
             </button>
+            <PWAInstallButton variant="footer" />
           </div>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 }
