@@ -658,8 +658,51 @@ async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8 still emits wsTransport.connect() to port 24678 inside /@vite/client
+    // even when hmr/ws are false in middleware mode; neutralize only that call in dev.
+    app.use('/@vite/client', (req, res, next) => {
+      delete req.headers['if-none-match'];
+      delete req.headers['if-modified-since'];
+      delete req.headers['accept-encoding'];
+      const chunks: Buffer[] = [];
+      const origWrite = res.write.bind(res);
+      const origEnd = res.end.bind(res);
+      res.write = ((chunk: unknown, ...args: unknown[]) => {
+        if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        const cb = args.find((a) => typeof a === 'function') as ((err?: Error | null) => void) | undefined;
+        if (cb) cb(null);
+        return true;
+      }) as typeof res.write;
+      res.end = ((chunk?: unknown, ...args: unknown[]) => {
+        if (chunk && typeof chunk !== 'function') {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const patched = raw
+          .replace(
+            'await wsTransport.connect(handlers);',
+            '/* HMR disabled in middleware mode */ return;'
+          )
+          .replace(
+            'await wsTransport.disconnect();',
+            '/* HMR disabled in middleware mode */'
+          )
+          .replace(
+            'wsTransport.send(data);',
+            '/* HMR disabled in middleware mode */'
+          );
+        const buf = Buffer.from(patched, 'utf8');
+        res.setHeader('Content-Length', buf.length);
+        res.removeHeader('ETag');
+        res.write = origWrite;
+        res.end = origEnd;
+        const cb = args.find((a) => typeof a === 'function') as (() => void) | undefined;
+        return origEnd(buf, cb);
+      }) as typeof res.end;
+      next();
     });
     app.use(vite.middlewares);
   } else {
