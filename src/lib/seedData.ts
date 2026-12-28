@@ -7,9 +7,11 @@ export const ASSET_IMAGES = {
   uiSystem: '/src/assets/images/product_ui_triad_1798178988231.jpg',
   analyticsSuite: '/src/assets/images/product_analytics_triad_1798178990795.jpg',
   editorialDesk: '/src/assets/images/article_editorial_triad_1798178990174.jpg',
+  promoAllAccess: '/src/assets/images/radena_promo_all_access_1798460853472.jpg',
 } as const;
 
 export const IMAGE_PRESET_OPTIONS = [
+  { label: 'Poster Promo All-Access Radena Digital', url: ASSET_IMAGES.promoAllAccess },
   { label: 'Crimson, Blue & Yellow Identity', url: ASSET_IMAGES.brandKit },
   { label: 'Modern Triad UI System', url: ASSET_IMAGES.uiSystem },
   { label: 'Executive Analytics Suite', url: ASSET_IMAGES.analyticsSuite },

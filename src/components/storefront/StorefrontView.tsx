@@ -14,6 +14,7 @@ import { FaqView } from './FaqView';
 import { DisclaimerView } from './DisclaimerView';
 import { AboutView } from './AboutView';
 import { RegisterFreeView } from './RegisterFreeView';
+import { AllAccessPromoCard } from './AllAccessPromoCard';
 
 interface StorefrontViewProps {
   currentView: AppView;
@@ -564,37 +565,7 @@ export function StorefrontView({
                 </div>
               )}
 
-              <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 overflow-hidden">
-                <div className="triad-rule w-full" aria-hidden="true" />
-                <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5">
-                  <div className="space-y-1.5 max-w-2xl">
-                    <p className="text-xs font-semibold text-[#FACC15]">1x Beli · Akses Semua Kelas</p>
-                    <h3 className="font-serif text-xl sm:text-2xl font-semibold text-white">
-                      Beli 1 Produk, Langsung Buka Semua Kelas &amp; eCourse
-                    </h3>
-                    <p className="text-sm text-[#CBD5E1] leading-relaxed">
-                      Tonton gratis preview Materi 1 sebelum membeli. Begitu salah satu produk berstatus Dibayar atau Selesai, seluruh {publishedCourses.length > 0 ? `${publishedCourses.length} ` : ''}kelas video, Aset Digital Plus, dan Extra Bonus otomatis terbuka di Dashboard Anda.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('products')}
-                      className="px-5 py-2.5 text-xs font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Pilih Produk
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('courses')}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold border border-[#93C5FD]/60 text-white hover:bg-[#163366] transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Jelajahi Kelas
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <AllAccessPromoCard courseCount={publishedCourses.length} onNavigate={onNavigate} />
             </section>
 
             {/* Featured Articles */}
