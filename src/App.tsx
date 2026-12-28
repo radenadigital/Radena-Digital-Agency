@@ -90,6 +90,7 @@ export function RadenaApp() {
     const path = window.location.pathname.replace(/\/+$/, '');
     if (path === '/disclaimer') return 'disclaimer';
     if (path === '/faq' || path === '/bantuan') return 'faq';
+    if (path === '/daftar' || path === '/daftar-gratis') return 'register';
     if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
     if (path === '/kelas' || path === '/ecourse' || path === '/kursus') return 'courses';
     if (path === '/pesanan' || path === '/orders') return 'admin';
@@ -2043,6 +2044,7 @@ export function RadenaApp() {
             onAddToCart={handleAddToCart}
             onSelectArticle={(a) => setSelectedArticle(a)}
             onSignIn={handleSignIn}
+            onSubmitInquiry={handleSubmitInquiry}
           />
           <FloatingWhatsAppButton
             whatsappNumber={settings.whatsappNumber}

@@ -13,6 +13,7 @@ import { PortfolioView } from './PortfolioView';
 import { FaqView } from './FaqView';
 import { DisclaimerView } from './DisclaimerView';
 import { AboutView } from './AboutView';
+import { RegisterFreeView } from './RegisterFreeView';
 
 interface StorefrontViewProps {
   currentView: AppView;
@@ -35,6 +36,13 @@ interface StorefrontViewProps {
   onAddToCart: (product: Product, qty: number) => void;
   onSelectArticle: (article: Article) => void;
   onSignIn: () => Promise<void>;
+  onSubmitInquiry: (payload: {
+    name: string;
+    whatsapp: string;
+    email: string;
+    topic: string;
+    message: string;
+  }) => Promise<void>;
   isPreviewData: boolean;
 }
 
@@ -59,6 +67,7 @@ export function StorefrontView({
   onAddToCart,
   onSelectArticle,
   onSignIn,
+  onSubmitInquiry,
   isPreviewData,
 }: StorefrontViewProps) {
   const [productSearch, setProductSearch] = useState('');
@@ -941,6 +950,17 @@ export function StorefrontView({
           <FaqView settings={settings} onNavigate={onNavigate} />
         )}
 
+        {/* REGISTER FREE VIEW */}
+        {currentView === 'register' && (
+          <RegisterFreeView
+            settings={settings}
+            user={user}
+            onNavigate={onNavigate}
+            onSignIn={onSignIn}
+            onSubmitInquiry={onSubmitInquiry}
+          />
+        )}
+
         {/* DISCLAIMER VIEW */}
         {currentView === 'disclaimer' && (
           <DisclaimerView settings={settings} onNavigate={onNavigate} />
@@ -989,6 +1009,9 @@ export function StorefrontView({
             </button>
             <button type="button" onClick={() => onNavigate('about')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               Tentang
+            </button>
+            <button type="button" onClick={() => onNavigate('register')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
+              Daftar Gratis
             </button>
             <button type="button" onClick={() => onNavigate('faq')} className="hover:text-[#FACC15] transition-colors cursor-pointer">
               FAQ

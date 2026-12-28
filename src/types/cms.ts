@@ -251,6 +251,7 @@ export type AppView =
   | 'articles'
   | 'my-orders'
   | 'about'
+  | 'register'
   | 'faq'
   | 'disclaimer'
   | 'admin';

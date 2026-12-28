@@ -31,7 +31,7 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
   return (
     <header className="sticky top-0 z-40 bg-[#0F2242]/98 backdrop-blur border-b border-[#2563EB]/40">
       <div className="triad-rule w-full" aria-hidden="true" />
-      <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-[65px] flex items-center justify-between gap-8">
+      <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-[65px] flex items-center justify-between gap-4 lg:gap-6">
         {/* Zone 1: Brand logo (transparent background) */}
         <button
           type="button"
@@ -67,8 +67,17 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Primary actions */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {!isSignedIn && (
+            <button
+              type="button"
+              onClick={() => handleNav('register')}
+              className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold tracking-wide border border-[#FACC15]/70 text-[#FACC15] hover:bg-[#163366] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
+            >
+              Daftar Gratis
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleNav('admin')}
@@ -117,6 +126,15 @@ export function Navbar({ currentView, onNavigate, isSignedIn }: NavbarProps) {
           </button>
           <div className="pt-3 border-t border-[#2563EB]/30 space-y-2.5">
             <PWAInstallButton variant="mobile-menu" onAfterClick={() => setMobileOpen(false)} />
+            {!isSignedIn && (
+              <button
+                type="button"
+                onClick={() => handleNav('register')}
+                className="w-full py-2.5 text-sm font-bold border border-[#FACC15]/70 text-[#FACC15] bg-[#0F2242] hover:bg-[#163366] transition-colors cursor-pointer"
+              >
+                Daftar Gratis
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleNav('admin')}
