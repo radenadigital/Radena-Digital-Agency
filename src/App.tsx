@@ -489,6 +489,34 @@ export function RadenaApp() {
       await signInWithPopup(auth, googleProvider);
       notify('Berhasil masuk ke akun Google.');
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        notify(
+          `Domain ${host} belum diizinkan untuk login Google. Tambahkan di Firebase Console → Authentication → Settings → Authorized domains.`,
+          'error'
+        );
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        notify('Jendela login Google diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.', 'error');
+        return;
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        notify('Login Google dibatalkan sebelum selesai.', 'error');
+        return;
+      }
+      if (code === 'auth/operation-not-allowed') {
+        notify('Metode login Google belum diaktifkan di Firebase Console → Authentication → Sign-in method.', 'error');
+        return;
+      }
+      if (code === 'auth/network-request-failed') {
+        notify('Koneksi jaringan bermasalah. Periksa internet Anda lalu coba login kembali.', 'error');
+        return;
+      }
       notify(extractErrorMessage(err, 'Gagal masuk dengan Google.'), 'error');
     }
   };

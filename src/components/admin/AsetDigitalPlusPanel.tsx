@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -16,12 +17,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  CloudUpload,
   Copy,
   ExternalLink,
   FolderArchive,
   Lock,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -106,6 +109,85 @@ function generateCustomAssetId(): string {
   return `adp-c-${ts}-${rand}`;
 }
 
+const CATALOG_CHUNK_COLLECTION = 'asetDigitalPlusCatalog';
+const MAX_CHUNK_JSON_CHARS = 360_000;
+const baseCatalogMemoryCache = new Map<string, { payload: AsetDigitalPlusPayload; source: 'server' | 'cloud' }>();
+
+function chunkAsetItems(items: AsetDigitalPlusItem[]): string[] {
+  const chunks: string[] = [];
+  let current: AsetDigitalPlusItem[] = [];
+  let currentLen = 2; // "[]"
+
+  for (const item of items) {
+    const serialized = JSON.stringify(item);
+    const addedLen = serialized.length + (current.length > 0 ? 1 : 0);
+    if (current.length > 0 && currentLen + addedLen > MAX_CHUNK_JSON_CHARS) {
+      chunks.push(JSON.stringify(current));
+      current = [item];
+      currentLen = 2 + serialized.length;
+    } else {
+      current.push(item);
+      currentLen += addedLen;
+    }
+  }
+  if (current.length > 0) {
+    chunks.push(JSON.stringify(current));
+  }
+  return chunks;
+}
+
+async function loadCatalogFromFirestore(): Promise<AsetDigitalPlusPayload | null> {
+  const snap = await getDocs(query(collection(db, CATALOG_CHUNK_COLLECTION), limit(20)));
+  if (snap.empty) {
+    return null;
+  }
+
+  const rawDocs: Array<{
+    index: number;
+    subCategoriesJson: string;
+    payloadJson: string;
+  }> = [];
+
+  snap.forEach((docSnap) => {
+    const d = docSnap.data();
+    if (typeof d.index === 'number' && typeof d.payloadJson === 'string') {
+      rawDocs.push({
+        index: d.index,
+        subCategoriesJson: typeof d.subCategoriesJson === 'string' ? d.subCategoriesJson : '[]',
+        payloadJson: d.payloadJson,
+      });
+    }
+  });
+
+  if (rawDocs.length === 0) {
+    return null;
+  }
+
+  rawDocs.sort((a, b) => a.index - b.index);
+  const subCategoriesRaw = JSON.parse(rawDocs[0].subCategoriesJson) as unknown;
+  const subCategories = Array.isArray(subCategoriesRaw)
+    ? subCategoriesRaw.filter((s): s is string => typeof s === 'string')
+    : [];
+
+  const items: AsetDigitalPlusItem[] = [];
+  for (const docItem of rawDocs) {
+    const parsed = JSON.parse(docItem.payloadJson) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (entry && typeof entry === 'object' && isSafeExternalHttpsUrl(String((entry as AsetDigitalPlusItem).accessUrl || ''))) {
+          items.push(entry as AsetDigitalPlusItem);
+        }
+      }
+    }
+  }
+
+  return {
+    subCategories,
+    total: items.length,
+    items,
+  };
+}
+
 export function AsetDigitalPlusPanel({
   user,
   isAdmin,
@@ -140,6 +222,9 @@ export function AsetDigitalPlusPanel({
   const [deletedModalOpen, setDeletedModalOpen] = useState(false);
 
   const [serverDenied, setServerDenied] = useState(false);
+  const [dataSource, setDataSource] = useState<'server' | 'cloud' | null>(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const canAccessLinks = isAdmin || hasCourseAccess || hasPaidOrder;
 
@@ -153,6 +238,7 @@ export function AsetDigitalPlusPanel({
   useEffect(() => {
     if (!canAccessLinks) {
       setBaseData(null);
+      setDataSource(null);
       setOverrides({});
       setErrorMsg(null);
       setOverrideWarning(null);
@@ -169,34 +255,90 @@ export function AsetDigitalPlusPanel({
       setOverrideWarning(null);
       setServerDenied(false);
       try {
-        const token = await user.getIdToken();
-        const resp = await fetch('/api/member/aset-digital-plus', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (!resp.ok) {
-          const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
-          if (resp.status === 403) {
-            if (!cancelled) {
-              setServerDenied(true);
-              setBaseData(null);
-              setOverrides({});
+        let safeBase: AsetDigitalPlusPayload | null = null;
+        let resolvedSource: 'server' | 'cloud' | null = null;
+
+        const cached = reloadTick === 0 ? baseCatalogMemoryCache.get(user.uid) : undefined;
+        if (cached) {
+          safeBase = cached.payload;
+          resolvedSource = cached.source;
+        } else {
+          // 1. Primary: Express API endpoint (zero Firestore read cost on server-hosted deploys)
+          let shouldFallbackToCloud = false;
+          try {
+            const token = await user.getIdToken();
+            const resp = await fetch('/api/member/aset-digital-plus', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            });
+            if (resp.status === 403) {
+              if (!cancelled) {
+                setServerDenied(true);
+                setBaseData(null);
+                setDataSource(null);
+                setOverrides({});
+              }
+              return;
             }
-            return;
+            const contentType = resp.headers.get('content-type') || '';
+            if (resp.ok && contentType.includes('application/json')) {
+              const json = (await resp.json()) as AsetDigitalPlusPayload;
+              if (Array.isArray(json.items) && Array.isArray(json.subCategories)) {
+                safeBase = {
+                  ...json,
+                  items: json.items.filter((it) => isSafeExternalHttpsUrl(it.accessUrl)),
+                };
+                resolvedSource = 'server';
+              } else {
+                shouldFallbackToCloud = true;
+              }
+            } else {
+              // Static hosting (e.g. Netlify) returns 400/404/405/HTML for POST /api/*
+              shouldFallbackToCloud = true;
+            }
+          } catch {
+            shouldFallbackToCloud = true;
           }
-          throw new Error(errBody.error || 'Gagal memuat katalog Aset Digital Plus.');
-        }
-        const json = (await resp.json()) as AsetDigitalPlusPayload;
-        if (!Array.isArray(json.items) || !Array.isArray(json.subCategories)) {
-          throw new Error('Format data Aset Digital Plus tidak valid.');
+
+          // 2. Secure Fallback: Protected Firestore collection (gated by isAdmin() || hasCourseAccess())
+          if (!safeBase && shouldFallbackToCloud) {
+            try {
+              const cloudPayload = await loadCatalogFromFirestore();
+              if (cloudPayload) {
+                safeBase = cloudPayload;
+                resolvedSource = 'cloud';
+              } else {
+                throw new Error(
+                  isAdmin
+                    ? 'Katalog Aset Digital Plus belum disinkronkan ke cloud database untuk domain ini. Buka Dashboard dari server utama lalu tekan tombol "Sinkronkan ke Cloud" sekali saja.'
+                    : 'Katalog Aset Digital Plus sedang disiapkan untuk domain ini. Silakan coba lagi beberapa saat atau hubungi Admin.'
+                );
+              }
+            } catch (cloudErr) {
+              const msg = cloudErr instanceof Error ? cloudErr.message : '';
+              if (msg.includes('Missing or insufficient permissions')) {
+                if (!cancelled) {
+                  setServerDenied(true);
+                  setBaseData(null);
+                  setDataSource(null);
+                  setOverrides({});
+                }
+                return;
+              }
+              throw new Error(msg || 'Gagal memuat katalog Aset Digital Plus.');
+            }
+          }
+
+          if (safeBase && resolvedSource) {
+            baseCatalogMemoryCache.set(user.uid, { payload: safeBase, source: resolvedSource });
+          }
         }
 
-        const safeBase: AsetDigitalPlusPayload = {
-          ...json,
-          items: json.items.filter((it) => isSafeExternalHttpsUrl(it.accessUrl)),
-        };
+        if (!safeBase) {
+          throw new Error('Gagal memuat katalog Aset Digital Plus.');
+        }
 
         let nextOverrides: Record<string, AsetDigitalPlusOverride> = {};
         try {
@@ -227,12 +369,13 @@ export function AsetDigitalPlusPanel({
 
         if (!cancelled) {
           setBaseData(safeBase);
+          setDataSource(resolvedSource);
           setOverrides(nextOverrides);
         }
       } catch (err) {
         if (!cancelled) {
           setErrorMsg(
-            err instanceof Error ? err.message : 'Gagal memuat Aset Digital Plus dari server.'
+            err instanceof Error ? err.message : 'Gagal memuat katalog Aset Digital Plus.'
           );
         }
       } finally {
@@ -244,7 +387,7 @@ export function AsetDigitalPlusPanel({
     return () => {
       cancelled = true;
     };
-  }, [canAccessLinks, user]);
+  }, [canAccessLinks, isAdmin, reloadTick, user]);
 
   const baseItemIds = useMemo(() => {
     const set = new Set<string>();
@@ -611,6 +754,66 @@ export function AsetDigitalPlusPanel({
     }
   };
 
+  const handleSyncCatalogToCloud = async () => {
+    if (!isAdmin || !baseData || syncingCloud) return;
+    setSyncingCloud(true);
+    setOverrideWarning(null);
+    try {
+      const jsonChunks = chunkAsetItems(baseData.items);
+      if (jsonChunks.length > 20) {
+        throw new Error('Jumlah potongan katalog melebihi batas maksimum (20 dokumen).');
+      }
+      const subCategoriesJson = JSON.stringify(baseData.subCategories).slice(0, 5000);
+
+      for (let i = 0; i < jsonChunks.length; i += 1) {
+        const chunkRef = doc(db, CATALOG_CHUNK_COLLECTION, `chunk-${i}`);
+        const existingSnap = await getDoc(chunkRef);
+        if (existingSnap.exists()) {
+          await updateDoc(chunkRef, {
+            index: i,
+            totalChunks: jsonChunks.length,
+            totalItems: baseData.items.length,
+            subCategoriesJson,
+            payloadJson: jsonChunks[i],
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(chunkRef, {
+            index: i,
+            totalChunks: jsonChunks.length,
+            totalItems: baseData.items.length,
+            subCategoriesJson,
+            payloadJson: jsonChunks[i],
+            authorId: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      // Clean up any stale chunks if catalog shrank
+      const allSnap = await getDocs(query(collection(db, CATALOG_CHUNK_COLLECTION), limit(20)));
+      const validIds = new Set(jsonChunks.map((_, idx) => `chunk-${idx}`));
+      for (const d of allSnap.docs) {
+        if (!validIds.has(d.id)) {
+          await deleteDoc(doc(db, CATALOG_CHUNK_COLLECTION, d.id));
+        }
+      }
+
+      showNotice(
+        `Berhasil menyinkronkan ${baseData.items.length.toLocaleString('id-ID')} item (${jsonChunks.length} bagian) ke Cloud. Domain custom seperti mesindigital.web.id kini dapat memuat katalog secara aman.`
+      );
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, CATALOG_CHUNK_COLLECTION);
+      } catch {
+        setOverrideWarning('Gagal menyinkronkan katalog ke Cloud Database. Pastikan aturan Firestore sudah terbaru.');
+      }
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -628,6 +831,17 @@ export function AsetDigitalPlusPanel({
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
           {isAdmin && (
             <>
+              {dataSource === 'server' && baseData && (
+                <button
+                  type="button"
+                  disabled={syncingCloud}
+                  onClick={handleSyncCatalogToCloud}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  {syncingCloud ? 'Menyinkronkan...' : 'Sinkronkan ke Cloud'}
+                </button>
+              )}
               {deletedBaseItems.length > 0 && (
                 <button
                   type="button"
@@ -854,8 +1068,16 @@ export function AsetDigitalPlusPanel({
           Memuat katalog Aset Digital Plus...
         </div>
       ) : errorMsg ? (
-        <div className="bg-[#FEF2F2] border border-[#FECACA] py-12 px-6 text-center space-y-2">
-          <p className="font-serif text-lg text-[#991B1B]">{errorMsg}</p>
+        <div className="bg-[#FEF2F2] border border-[#FECACA] py-12 px-6 text-center space-y-4">
+          <p className="font-serif text-lg text-[#991B1B] max-w-xl mx-auto leading-relaxed">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => setReloadTick((prev) => prev + 1)}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold border border-[#991B1B] text-[#991B1B] bg-white hover:bg-[#991B1B] hover:text-white transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Coba Muat Ulang
+          </button>
         </div>
       ) : paginated.length === 0 ? (
         <div className="bg-white border border-[#D9E1EC] py-16 px-6 text-center space-y-2">

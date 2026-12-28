@@ -419,6 +419,26 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAsetDigitalPlusCatalogChunk(data) {
+      return data.keys().hasAll([
+          'index', 'totalChunks', 'totalItems', 'subCategoriesJson',
+          'payloadJson', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'index', 'totalChunks', 'totalItems', 'subCategoriesJson',
+          'payloadJson', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.index is number && data.index >= 0 && data.index <= 19 &&
+        data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 20 &&
+        data.index < data.totalChunks &&
+        data.totalItems is number && data.totalItems >= 0 && data.totalItems <= 10000 &&
+        data.subCategoriesJson is string && data.subCategoriesJson.size() >= 2 && data.subCategoriesJson.size() <= 5000 &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 450000 &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection rules ----
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isEditorOrAdmin());
@@ -732,6 +752,28 @@ service cloud.firestore {
           'action', 'subCategory', 'title', 'description', 'accessUrl', 'source', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isVerified() && isValidId(assetId) && isAdmin();
+    }
+
+    match /asetDigitalPlusCatalog/{chunkId} {
+      // Base catalog chunks synced by Admin for static hosting (Netlify); strictly gated to Admin or paid buyers
+      allow get: if isValidId(chunkId) && (isAdmin() || hasCourseAccess());
+      allow list: if isAdmin() || hasCourseAccess();
+      allow create: if isSignedIn() && isVerified() && isValidId(chunkId) &&
+        isAdmin() &&
+        isValidAsetDigitalPlusCatalogChunk(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerified() && isValidId(chunkId) &&
+        isAdmin() &&
+        isValidAsetDigitalPlusCatalogChunk(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'index', 'totalChunks', 'totalItems', 'subCategoriesJson', 'payloadJson', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isVerified() && isValidId(chunkId) && isAdmin();
     }
 
     match /paymentProofs/{orderId} {

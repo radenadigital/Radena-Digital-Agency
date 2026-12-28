@@ -281,6 +281,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderId", "buyerUid", "fileName", "mimeType", "dataUrl", "createdAt", "updatedAt"]
+    },
+    "AsetDigitalPlusCatalogChunk": {
+      "title": "AsetDigitalPlusCatalogChunk",
+      "description": "Potongan katalog utama Aset Digital Plus (JSON terproteksi) agar tetap dapat dimuat di domain statis seperti Netlify tanpa server Express.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "totalItems": { "type": "number" },
+        "subCategoriesJson": { "type": "string", "minLength": 2, "maxLength": 5000 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 450000 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "totalChunks", "totalItems", "subCategoriesJson", "payloadJson", "authorId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -347,6 +363,10 @@
     "/paymentProofs/{orderId}": {
       "schema": { "$ref": "#/entities/PaymentProof" },
       "description": "Gambar bukti transfer terkompresi untuk pesanan (hanya dapat dibaca pembeli pemilik pesanan dan Admin)."
+    },
+    "/asetDigitalPlusCatalog/{chunkId}": {
+      "schema": { "$ref": "#/entities/AsetDigitalPlusCatalogChunk" },
+      "description": "Potongan katalog utama Aset Digital Plus yang disinkronkan Admin untuk akses aman dari hosting statis (khusus Admin atau pembeli terverifikasi)."
     }
   }
 }

@@ -9,12 +9,14 @@ import {
   Search,
   ShieldAlert,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
 import type { AppView, SiteSettings } from '../../types/cms';
 import { normalizeWhatsAppNumber } from '../../lib/formatters';
+import { PwaInstallGuideSection } from './PwaInstallGuideSection';
 
 interface FaqViewProps {
   settings: SiteSettings;
@@ -27,6 +29,7 @@ type FaqCategory =
   | 'Akses & Bonus'
   | 'Tools & AI'
   | 'Akun & Dashboard'
+  | 'Aplikasi & PWA'
   | 'Lisensi & Kebijakan';
 
 interface FaqItem {
@@ -45,6 +48,7 @@ const FAQ_CATEGORIES: FaqCategory[] = [
   'Akses & Bonus',
   'Tools & AI',
   'Akun & Dashboard',
+  'Aplikasi & PWA',
   'Lisensi & Kebijakan',
 ];
 
@@ -163,6 +167,23 @@ const FAQ_ITEMS: FaqItem[] = [
       'Form Tanya Admin di pojok kanan bawah membantu merapikan pertanyaan Anda (nama, kontak, topik produk, dan pesan) sekaligus menyimpannya ke kotak masuk Admin agar lebih cepat ditindaklanjuti sebelum Anda diarahkan ke WhatsApp resmi.',
   },
 
+  // Aplikasi & PWA
+  {
+    id: 'pwa-menu-tidak-muncul',
+    category: 'Aplikasi & PWA',
+    question: 'Mengapa menu "Instal aplikasi" tidak muncul di HP Android saya?',
+    answer:
+      'Biasanya karena tautan dibuka di dalam tab pratinjau/Chrome Custom Tab (ditandai ikon X di pojok kiri atas), misalnya saat mengklik link dari WhatsApp atau Google App. Tekan titik tiga (⋮) lalu pilih "Buka di browser Chrome" terlebih dahulu—setelah itu menu Instal aplikasi atau Tambahkan ke layar utama akan muncul.',
+    tip: 'Lihat panduan visual langkah demi langkah untuk Android dan iPhone pada modul Panduan Instalasi PWA di bawah halaman ini.',
+  },
+  {
+    id: 'pwa-aman-hemat-memori',
+    category: 'Aplikasi & PWA',
+    question: 'Apakah memasang Radena Digital ke beranda HP aman dan hemat memori?',
+    answer:
+      'Sangat aman dan ringan. Radena Digital menggunakan teknologi Progressive Web App (PWA) resmi dari browser Chrome maupun Safari sehingga tidak memerlukan file unduhan APK eksternal dan hampir tidak memakan ruang penyimpanan perangkat Anda.',
+  },
+
   // Lisensi & Kebijakan
   {
     id: 'lisensi-resell',
@@ -208,6 +229,7 @@ export function FaqView({ settings, onNavigate }: FaqViewProps) {
       'Akses & Bonus': 0,
       'Tools & AI': 0,
       'Akun & Dashboard': 0,
+      'Aplikasi & PWA': 0,
       'Lisensi & Kebijakan': 0,
     };
     FAQ_ITEMS.forEach((item) => {
@@ -256,8 +278,16 @@ export function FaqView({ settings, onNavigate }: FaqViewProps) {
                 FAQ Radena Digital
               </h1>
               <p className="text-sm sm:text-base text-[#CBD5E1] leading-[1.75] max-w-[60ch]">
-                Temukan jawaban cepat seputar cara pemesanan, kode kupon, akses produk, klaim Extra Bonus, hingga penggunaan kalkulator gratis dan Pustaka Prompt AI.
+                Temukan jawaban cepat seputar cara pemesanan, kode kupon, akses produk, klaim Extra Bonus, panduan pasang aplikasi di HP, hingga penggunaan kalkulator gratis dan Pustaka Prompt AI.
               </p>
+              <a
+                href="#panduan-install-pwa"
+                className="inline-flex items-center gap-2 text-xs font-bold text-[#FACC15] hover:text-[#FDE047] transition-colors pt-1"
+              >
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>Lihat Panduan Pasang Aplikasi di HP</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </a>
             </div>
             <div className="lg:col-span-5">
               <label htmlFor="faq-search" className="block text-xs font-medium text-[#CBD5E1] mb-2">
@@ -474,6 +504,9 @@ export function FaqView({ settings, onNavigate }: FaqViewProps) {
           })}
         </div>
       )}
+
+      {/* PWA Installation Guide Module */}
+      <PwaInstallGuideSection />
 
       {/* Still Need Help Banner */}
       <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 p-6 sm:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6">
