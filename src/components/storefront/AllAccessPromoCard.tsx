@@ -26,6 +26,8 @@ const ALL_ACCESS_ITEMS = [
   '60+ Bank Hook',
   '4.700+ Direktori AI',
   '300+ Tools Produktivitas & SEO',
+  'Seluruh eCourse',
+  'Update Produk',
 ] as const;
 
 const PROMO_CAPTION = [
@@ -38,6 +40,8 @@ const PROMO_CAPTION = [
   '✅ 60+ Bank Hook',
   '✅ 4.700+ Direktori AI',
   '✅ 300+ Tools Produktivitas & SEO',
+  '✅ Seluruh eCourse',
+  '✅ Update Produk',
   '',
   'Cek sekarang di: https://mesindigital.web.id',
 ].join('\n');
@@ -65,7 +69,7 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
     setDownloading(true);
     setDownloadStatus('idle');
     try {
-      const resp = await fetch(ASSET_IMAGES.promoAllAccess, { cache: 'no-store' });
+      const resp = await fetch(`${ASSET_IMAGES.promoAllAccess}?v=2`, { cache: 'no-store' });
       const contentType = (resp.headers.get('content-type') || '').toLowerCase();
       if (!resp.ok || !contentType.startsWith('image/')) {
         throw new Error('Respons bukan file gambar yang valid.');
@@ -176,8 +180,8 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
               className="group relative block w-full overflow-hidden border border-[#FACC15]/30 hover:border-[#FACC15] transition-colors cursor-zoom-in"
             >
               <SafeImage
-                src={ASSET_IMAGES.promoAllAccess}
-                alt="Poster Promosi Radena Digital: 1x Beli Produk Apapun dapat seluruh akses 2.900+ Aset Digital Plus, 20+ Extra Bonus, 400+ Prompt AI, 60+ Bank Hook, 4.700+ Direktori AI, 300+ Tools Produktivitas & SEO"
+                src={`${ASSET_IMAGES.promoAllAccess}?v=2`}
+                alt="Poster Promosi Radena Digital: 1x Beli Produk Apapun dapat seluruh akses 2.900+ Aset Digital Plus, 20+ Extra Bonus, 400+ Pustaka Prompt AI, 60+ Bank Hook, 4.700+ Direktori AI, 300+ Tools Produktivitas & SEO, Seluruh eCourse, Update Produk"
                 className="w-full h-auto object-cover block"
               />
               <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0A1628]/85 text-[#FACC15] text-[11px] font-semibold border border-[#FACC15]/40 opacity-90 group-hover:opacity-100 transition-opacity">
@@ -250,7 +254,7 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
                 </div>
               </div>
               <img
-                src={ASSET_IMAGES.promoAllAccess}
+                src={`${ASSET_IMAGES.promoAllAccess}?v=2`}
                 alt="Poster Promosi Radena Digital All-Access Pass"
                 className="w-full h-auto max-h-[82vh] object-contain border border-[#2563EB]/50 bg-[#01174D]"
               />

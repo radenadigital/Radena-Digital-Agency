@@ -456,11 +456,11 @@ export function StorefrontView({
                 <div className="lg:col-span-6 relative min-h-[300px] sm:min-h-[380px] lg:min-h-full bg-[#0A1628] overflow-hidden">
                   <SafeImage
                     src={ASSET_IMAGES.hero}
-                    alt="Komposisi geometris merah crimson, kuning emas, dan biru kobalt Radena Digital"
+                    alt="Pria Indonesia mengetik di depan laptop dengan tablet, smartphone, dan visualisasi AI di studio modern Radena Digital"
                     fallbackTitle="Radena Digital"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-[65%_center]"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#0F2242]/55 via-transparent to-transparent pointer-events-none hidden lg:block" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#0F2242]/65 via-[#0F2242]/10 to-transparent pointer-events-none hidden lg:block" />
                 </div>
               </div>
             </section>

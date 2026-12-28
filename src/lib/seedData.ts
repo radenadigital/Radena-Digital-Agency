@@ -2,7 +2,7 @@ import type { Article, Order, Product, SiteSettings } from '../types/cms';
 import { DEFAULT_PAYMENT_INFO_TEXT } from '../components/common/PaymentInstructionsCard';
 
 export const ASSET_IMAGES = {
-  hero: '/src/assets/images/hero_triad_studio_1798178990812.jpg',
+  hero: '/src/assets/images/hero_tech_creator_1798475862198.jpg',
   brandKit: '/src/assets/images/product_brand_triad_1798178989993.jpg',
   uiSystem: '/src/assets/images/product_ui_triad_1798178988231.jpg',
   analyticsSuite: '/src/assets/images/product_analytics_triad_1798178990795.jpg',
@@ -16,7 +16,7 @@ export const IMAGE_PRESET_OPTIONS = [
   { label: 'Modern Triad UI System', url: ASSET_IMAGES.uiSystem },
   { label: 'Executive Analytics Suite', url: ASSET_IMAGES.analyticsSuite },
   { label: 'Editorial Studio Desk', url: ASSET_IMAGES.editorialDesk },
-  { label: 'Monolit Red, Yellow & Blue', url: ASSET_IMAGES.hero },
+  { label: 'Studio Teknologi & Kreator AI', url: ASSET_IMAGES.hero },
 ];
 
 export const PRODUCT_CATEGORY_SUGGESTIONS = [

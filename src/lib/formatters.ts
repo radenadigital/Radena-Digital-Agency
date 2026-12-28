@@ -54,7 +54,11 @@ export function slugifyClient(input: string): string {
 
 export function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
-  return url.startsWith('/src/assets/images/') || url.startsWith('https://');
+  return (
+    url.startsWith('/src/assets/images/') ||
+    url.startsWith('/assets/') ||
+    url.startsWith('https://')
+  );
 }
 
 export function isSafeExternalHttpsUrl(url?: string): boolean {
