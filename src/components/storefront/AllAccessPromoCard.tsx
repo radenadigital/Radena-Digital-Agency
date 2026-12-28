@@ -42,9 +42,13 @@ const PROMO_CAPTION = [
   'Cek sekarang di: https://mesindigital.web.id',
 ].join('\n');
 
+const PROMO_DOWNLOAD_FILENAME = 'promo-all-access-radena-digital.jpg';
+
 export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPromoCardProps) {
   const [zoomOpen, setZoomOpen] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadStatus, setDownloadStatus] = useState<'idle' | 'done' | 'error'>('idle');
 
   const handleCopyCaption = async () => {
     try {
@@ -53,6 +57,37 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
       window.setTimeout(() => setCopiedCaption(false), 2200);
     } catch {
       setCopiedCaption(false);
+    }
+  };
+
+  const handleDownloadPoster = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadStatus('idle');
+    try {
+      const resp = await fetch(ASSET_IMAGES.promoAllAccess, { cache: 'no-store' });
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!resp.ok || !contentType.startsWith('image/')) {
+        throw new Error('Respons bukan file gambar yang valid.');
+      }
+      const blob = await resp.blob();
+      if (!blob.type.startsWith('image/') || blob.size < 10_000) {
+        throw new Error('File gambar tidak lengkap.');
+      }
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = PROMO_DOWNLOAD_FILENAME;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      setDownloadStatus('done');
+      window.setTimeout(() => setDownloadStatus('idle'), 2500);
+    } catch {
+      setDownloadStatus('error');
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -152,15 +187,29 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
             </button>
 
             <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-[#94A3B8]">Poster promosi siap pakai</span>
-              <a
-                href={ASSET_IMAGES.promoAllAccess}
-                download="promo-all-access-radena-digital.jpg"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#FACC15] hover:text-[#FDE047] transition-colors"
+              <span className="text-[#94A3B8]">
+                {downloadStatus === 'error'
+                  ? 'Gagal mengunduh. Coba klik kanan → Simpan gambar.'
+                  : 'Poster promosi siap pakai (JPG 1200×896)'}
+              </span>
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={handleDownloadPoster}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#FACC15] hover:text-[#FDE047] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5" />
-                Unduh Gambar
-              </a>
+                {downloadStatus === 'done' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                    <span className="text-[#4ADE80]">Terunduh</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{downloading ? 'Mengunduh...' : 'Unduh Gambar'}</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>
@@ -181,14 +230,15 @@ export function AllAccessPromoCard({ courseCount = 0, onNavigate }: AllAccessPro
                   Poster Promosi — Radena Digital All-Access Pass
                 </span>
                 <div className="flex items-center gap-3">
-                  <a
-                    href={ASSET_IMAGES.promoAllAccess}
-                    download="promo-all-access-radena-digital.jpg"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] transition-colors"
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={handleDownloadPoster}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#FACC15] text-[#0A1628] hover:bg-[#FDE047] disabled:opacity-60 transition-colors cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Unduh
-                  </a>
+                    <span>{downloading ? 'Mengunduh...' : downloadStatus === 'done' ? 'Terunduh' : 'Unduh'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setZoomOpen(false)}

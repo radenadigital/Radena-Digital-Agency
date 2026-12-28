@@ -7,7 +7,7 @@ export const ASSET_IMAGES = {
   uiSystem: '/src/assets/images/product_ui_triad_1798178988231.jpg',
   analyticsSuite: '/src/assets/images/product_analytics_triad_1798178990795.jpg',
   editorialDesk: '/src/assets/images/article_editorial_triad_1798178990174.jpg',
-  promoAllAccess: '/src/assets/images/radena_promo_all_access_1798460853472.jpg',
+  promoAllAccess: '/assets/promo-all-access-radena-digital.jpg',
 } as const;
 
 export const IMAGE_PRESET_OPTIONS = [
