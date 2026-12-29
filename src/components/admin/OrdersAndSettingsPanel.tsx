@@ -41,6 +41,97 @@ import {
   PaymentInstructionsCard,
 } from '../common/PaymentInstructionsCard';
 
+type FollowUpTemplateKey = 'reminder' | 'payment' | 'last-call' | 'delivery';
+
+const FOLLOW_UP_TEMPLATE_LABELS: Array<{ key: FollowUpTemplateKey; label: string; hint: string }> = [
+  { key: 'reminder', label: 'Pengingat Ramah', hint: 'Pesanan menunggu bayar' },
+  { key: 'payment', label: 'Rekening & QRIS', hint: 'Kirim ulang info bayar' },
+  { key: 'last-call', label: 'Follow-up Terakhir', hint: 'Tanyakan kendala bayar' },
+  { key: 'delivery', label: 'Kirim Akses', hint: 'Tautan produk lunas' },
+];
+
+function buildFollowUpMessage(
+  order: Order,
+  template: FollowUpTemplateKey,
+  access: ProductAccess | undefined,
+  settings: SiteSettings
+): string {
+  const paymentText =
+    settings.paymentInfo &&
+    !settings.paymentInfo.startsWith('Instruksi transfer bank / QRIS akan dikirimkan')
+      ? settings.paymentInfo
+      : DEFAULT_PAYMENT_INFO_TEXT;
+
+  const siteUrl = typeof window !== 'undefined' ? window.location.origin : 'https://mesindigital.web.id';
+
+  if (template === 'reminder') {
+    return [
+      `Halo ${order.customerName}, salam hangat dari Radena Digital!`,
+      '',
+      `Kami mengingatkan pesanan Anda berikut masih menunggu pembayaran:`,
+      `• Kode Pesanan: ${order.orderCode}`,
+      `• Produk: ${order.productTitle} (${order.quantity}x)`,
+      `• Total Tagihan: ${formatIDR(order.totalAmount)}`,
+      '',
+      `Jika sudah melakukan transfer, silakan balas pesan ini atau unggah bukti bayar di menu Riwayat Pesanan (${siteUrl}/dashboard) agar akses produk & semua bonus segera kami aktifkan.`,
+      '',
+      'Ada pertanyaan sebelum transfer? Balas pesan ini ya, siap membantu!',
+    ].join('\n');
+  }
+
+  if (template === 'payment') {
+    return [
+      `Halo ${order.customerName}, berikut rincian pembayaran untuk pesanan Anda di Radena Digital:`,
+      `• Kode Pesanan: ${order.orderCode}`,
+      `• Produk: ${order.productTitle}`,
+      `• Total: ${formatIDR(order.totalAmount)}`,
+      '',
+      paymentText,
+      '',
+      'Setelah transfer, mohon kirimkan bukti bayar di chat ini atau melalui Dashboard agar pesanan segera diproses. Terima kasih!',
+    ].join('\n');
+  }
+
+  if (template === 'last-call') {
+    return [
+      `Halo ${order.customerName}, apa kabar?`,
+      '',
+      `Kami ingin menanyakan kelanjutan pesanan Anda di Radena Digital:`,
+      `• Kode: ${order.orderCode}`,
+      `• Produk: ${order.productTitle}`,
+      `• Total: ${formatIDR(order.totalAmount)}`,
+      '',
+      `Apakah ada kendala saat proses transfer atau ingin kami bantu lewat metode pembayaran lain? Jika masih berminat, kabari kami ya supaya kuota & bonus All-Access tetap kami amankan untuk Anda.`,
+    ].join('\n');
+  }
+
+  if (access?.accessUrl) {
+    return [
+      `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
+      `• Kode Pesanan: ${order.orderCode}`,
+      `• Produk: ${order.productTitle}`,
+      '',
+      `Berikut tautan akses / unduh produk digital Anda:`,
+      access.accessUrl,
+      access.accessNote ? `\nCatatan: ${access.accessNote}` : '',
+      '',
+      `Semua bonus All-Access & Kelas juga bisa dibuka langsung lewat Dashboard Anda di ${siteUrl}/dashboard. Selamat belajar & semoga bermanfaat!`,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+  }
+
+  return [
+    `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
+    `• Kode Pesanan: ${order.orderCode}`,
+    `• Produk: ${order.productTitle}`,
+    '',
+    `Pembayaran Anda telah kami terima dan akses produk serta bonus All-Access sudah aktif di Dashboard akun Anda (${siteUrl}/dashboard).`,
+    '',
+    'Jika butuh bantuan saat membuka materi, langsung balas pesan ini ya. Selamat berkarya!',
+  ].join('\n');
+}
+
 interface OrdersPanelProps {
   orders: Order[];
   products: Product[];
@@ -120,6 +211,11 @@ export function OrdersPanel({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [followUpOrder, setFollowUpOrder] = useState<Order | null>(null);
+  const [followUpTemplate, setFollowUpTemplate] = useState<FollowUpTemplateKey>('reminder');
+  const [followUpPhone, setFollowUpPhone] = useState('');
+  const [followUpMessage, setFollowUpMessage] = useState('');
+  const [followUpCopied, setFollowUpCopied] = useState(false);
 
   const userPhoneByEmail = useMemo(() => {
     const map: Record<string, string> = {};
@@ -179,6 +275,38 @@ export function OrdersPanel({
       await navigator.clipboard.writeText(msg);
       setCopiedOrderId(order.id);
       window.setTimeout(() => setCopiedOrderId((prev) => (prev === order.id ? null : prev)), 2500);
+    } catch {
+      // Clipboard optional
+    }
+  };
+
+  const openFollowUpModal = (order: Order) => {
+    const phone =
+      order.customerPhone || userPhoneByEmail[order.customerEmail.toLowerCase()] || '';
+    const defaultTpl: FollowUpTemplateKey =
+      order.status === 'paid' || order.status === 'completed' ? 'delivery' : 'reminder';
+    const access = productAccessMap[order.productId];
+    setFollowUpOrder(order);
+    setFollowUpPhone(phone);
+    setFollowUpTemplate(defaultTpl);
+    setFollowUpMessage(buildFollowUpMessage(order, defaultTpl, access, settings));
+    setFollowUpCopied(false);
+  };
+
+  const handleSelectFollowUpTemplate = (tpl: FollowUpTemplateKey) => {
+    if (!followUpOrder) return;
+    setFollowUpTemplate(tpl);
+    setFollowUpCopied(false);
+    setFollowUpMessage(
+      buildFollowUpMessage(followUpOrder, tpl, productAccessMap[followUpOrder.productId], settings)
+    );
+  };
+
+  const handleCopyFollowUpMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(followUpMessage);
+      setFollowUpCopied(true);
+      window.setTimeout(() => setFollowUpCopied(false), 2200);
     } catch {
       // Clipboard optional
     }
@@ -325,28 +453,6 @@ export function OrdersPanel({
                 const access = productAccessMap[order.productId];
                 const buyerPhone =
                   order.customerPhone || userPhoneByEmail[order.customerEmail.toLowerCase()] || '';
-                const waText = access?.accessUrl
-                  ? [
-                      `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
-                      `Kode: ${order.orderCode}`,
-                      `Produk: ${order.productTitle}`,
-                      '',
-                      `Berikut tautan akses / unduh produk digital Anda:`,
-                      access.accessUrl,
-                      access.accessNote ? `\nCatatan: ${access.accessNote}` : '',
-                    ].join('\n')
-                  : [
-                      `Halo ${order.customerName}, kami menghubungi terkait pesanan Anda di Radena Digital.`,
-                      `Kode: ${order.orderCode}`,
-                      `Produk: ${order.productTitle}`,
-                      `Total: ${formatIDR(order.totalAmount)}`,
-                      '',
-                      settings.paymentInfo &&
-                        !settings.paymentInfo.startsWith('Instruksi transfer bank / QRIS akan dikirimkan')
-                        ? settings.paymentInfo
-                        : DEFAULT_PAYMENT_INFO_TEXT,
-                    ].join('\n');
-                const waBuyerUrl = buildWhatsAppUrl(buyerPhone, waText);
 
                 return (
                   <tr key={order.id} className="hover:bg-[#F6F8FB]">
@@ -447,18 +553,25 @@ export function OrdersPanel({
                           >
                             <Printer className="w-4 h-4" />
                           </button>
-                          {waBuyerUrl && (
-                            <a
-                              href={waBuyerUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={access?.accessUrl ? 'Kirim akses produk via WhatsApp' : 'Hubungi pembeli via WhatsApp'}
-                              aria-label={`WhatsApp ${order.customerName}`}
-                              className="p-1.5 text-[#15803D] hover:bg-[#DCFCE7] transition-colors"
-                            >
-                              <MessageCircle className="w-4 h-4" />
-                            </a>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openFollowUpModal(order)}
+                            title={
+                              order.status === 'pending'
+                                ? 'Template follow-up pembayaran via WhatsApp'
+                                : access?.accessUrl
+                                ? 'Kirim akses / pesan WhatsApp'
+                                : 'Template pesan WhatsApp'
+                            }
+                            aria-label={`Follow-up WhatsApp ${order.customerName}`}
+                            className={`p-1.5 transition-colors cursor-pointer ${
+                              order.status === 'pending'
+                                ? 'text-[#A16207] bg-[#FEFCE8] hover:bg-[#FEF08A]'
+                                : 'text-[#15803D] hover:bg-[#DCFCE7]'
+                            }`}
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </button>
                           {access?.accessUrl && (
                             <button
                               type="button"
@@ -550,6 +663,178 @@ export function OrdersPanel({
         settings={settings}
         onClose={() => setReceiptOrder(null)}
       />
+
+      {followUpOrder && (() => {
+        const followUpWaUrl = buildWhatsAppUrl(followUpPhone.trim(), followUpMessage);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 bg-[#0A1628]/70 backdrop-blur-[2px] overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Follow-up WhatsApp ${followUpOrder.orderCode}`}
+            onClick={() => setFollowUpOrder(null)}
+          >
+            <div
+              className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-xl my-auto shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="triad-rule w-full" aria-hidden="true" />
+              <div className="px-5 sm:px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between gap-3 border-b border-[#2563EB]/30">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    <span className="text-[#FACC15]">{followUpOrder.orderCode}</span>
+                    <span className="px-1.5 py-0.5 bg-white/10 text-white font-sans font-semibold">
+                      {ORDER_STATUS_LABELS[followUpOrder.status]}
+                    </span>
+                  </div>
+                  <h3 className="font-serif text-lg sm:text-xl font-semibold truncate mt-0.5">
+                    Template Follow-up WhatsApp
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFollowUpOrder(null)}
+                  aria-label="Tutup template WhatsApp"
+                  className="text-[#E2E8F0] hover:text-[#FACC15] cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-4">
+                <div className="bg-white border border-[#D9E1EC] p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#0F172A] truncate">
+                      {followUpOrder.customerName}
+                    </p>
+                    <p className="text-[#64748B] truncate">{followUpOrder.productTitle}</p>
+                  </div>
+                  <p className="font-mono font-semibold text-[#B91C1C] shrink-0 tabular-nums">
+                    {formatIDR(followUpOrder.totalAmount)}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[#0F2242]">Pilih Template Pesan</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {FOLLOW_UP_TEMPLATE_LABELS.map((tpl) => {
+                      const active = followUpTemplate === tpl.key;
+                      return (
+                        <button
+                          key={tpl.key}
+                          type="button"
+                          onClick={() => handleSelectFollowUpTemplate(tpl.key)}
+                          className={`p-2 text-left border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                              : 'bg-white text-[#334155] border-[#CBD5E1] hover:border-[#2563EB]'
+                          }`}
+                        >
+                          <p className="text-[11px] font-semibold leading-tight">{tpl.label}</p>
+                          <p
+                            className={`text-[10px] mt-0.5 leading-tight ${
+                              active ? 'text-[#E2E8F0]' : 'text-[#64748B]'
+                            }`}
+                          >
+                            {tpl.hint}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="followup-wa-phone"
+                    className="block text-xs font-semibold text-[#0F2242] mb-1"
+                  >
+                    Nomor WhatsApp Pembeli
+                  </label>
+                  <input
+                    id="followup-wa-phone"
+                    type="tel"
+                    value={followUpPhone}
+                    onChange={(e) => setFollowUpPhone(e.target.value)}
+                    placeholder="Contoh: 081234567890"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                  {!followUpWaUrl && (
+                    <p className="text-[11px] text-[#A16207] mt-1">
+                      Nomor belum tersedia/valid — isi nomor WhatsApp pembeli atau cukup klik &ldquo;Salin Pesan&rdquo;.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="followup-wa-message"
+                    className="block text-xs font-semibold text-[#0F2242] mb-1"
+                  >
+                    Isi Pesan (bisa diedit sebelum dikirim)
+                  </label>
+                  <textarea
+                    id="followup-wa-message"
+                    rows={8}
+                    value={followUpMessage}
+                    onChange={(e) => {
+                      setFollowUpMessage(e.target.value);
+                      setFollowUpCopied(false);
+                    }}
+                    className="w-full px-3 py-2.5 text-xs leading-relaxed bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#D9E1EC]">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyFollowUpMessage()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+                  >
+                    {followUpCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                        <span className="text-[#15803D]">Pesan Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Pesan</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpOrder(null)}
+                      className="px-3.5 py-2 text-xs font-medium border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                    {followUpWaUrl ? (
+                      <a
+                        href={followUpWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Kirim via WhatsApp
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#94A3B8] text-white opacity-70 cursor-not-allowed">
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Kirim via WhatsApp
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {confirmOrder && onConfirmPayment && (
         <div

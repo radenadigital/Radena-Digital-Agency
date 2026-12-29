@@ -657,7 +657,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   Kumpulan template kalimat pembuka iklan dan konten siap salin untuk TikTok, Reels, iklan Meta, dan caption jualan.
                 </p>
               </div>
-              <BankHookSection />
+              <BankHookSection userId={props.user?.uid} />
             </div>
           )}
 
@@ -671,7 +671,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   Jelajahi direktori alat AI dan tools produktivitas pilihan yang telah dikategorikan untuk membantu operasional harian Anda.
                 </p>
               </div>
-              <AiDirectorySection />
+              <AiDirectorySection userId={props.user?.uid} />
             </div>
           )}
 

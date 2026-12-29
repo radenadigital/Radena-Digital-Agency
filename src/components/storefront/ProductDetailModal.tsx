@@ -1,25 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, Minus, Plus, Share2, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, MessageCircle, Minus, Plus, Share2, X } from 'lucide-react';
 import type { Product } from '../../types/cms';
-import { formatIDR } from '../../lib/formatters';
+import { buildWhatsAppUrl, formatIDR } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  relatedProducts?: Product[];
+  whatsappNumber?: string;
   isOwned?: boolean;
   isPending?: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number) => void;
+  onSelectProduct?: (product: Product) => void;
   onOpenAccess?: () => void;
   onViewMyOrders?: () => void;
 }
 
 export function ProductDetailModal({
   product,
+  relatedProducts = [],
+  whatsappNumber,
   isOwned = false,
   isPending = false,
   onClose,
   onAddToCart,
+  onSelectProduct,
   onOpenAccess,
   onViewMyOrders,
 }: ProductDetailModalProps) {
@@ -38,10 +44,22 @@ export function ProductDetailModal({
       ? Math.round(((product.comparePrice - product.price) / product.comparePrice) * 100)
       : 0;
 
+  const shareUrl = `${window.location.origin}/produk/${encodeURIComponent((product.slug || product.id).trim())}`;
+
+  const waInquiryUrl = buildWhatsAppUrl(
+    whatsappNumber || '',
+    [
+      'Halo Admin Radena Digital, saya mau tanya tentang produk ini:',
+      `Produk: ${product.title}`,
+      `Harga: ${formatIDR(product.price)}`,
+      `Link: ${shareUrl}`,
+      '',
+      'Boleh info lebih lanjut tentang cara akses/pembayarannya?',
+    ].join('\n')
+  );
+
   const handleCopyLink = async () => {
     try {
-      const slug = (product.slug || product.id).trim();
-      const shareUrl = `${window.location.origin}/produk/${encodeURIComponent(slug)}`;
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
@@ -49,6 +67,18 @@ export function ProductDetailModal({
       // Clipboard optional
     }
   };
+
+  const sortedRelated = relatedProducts
+    .filter((p) => p.id !== product.id && p.status === 'published')
+    .sort((a, b) => {
+      const aSame = a.category === product.category ? 1 : 0;
+      const bSame = b.category === product.category ? 1 : 0;
+      if (aSame !== bSame) return bSame - aSame;
+      const aFeat = a.featured ? 1 : 0;
+      const bFeat = b.featured ? 1 : 0;
+      return bFeat - aFeat;
+    })
+    .slice(0, 3);
 
   return (
     <div
@@ -58,7 +88,8 @@ export function ProductDetailModal({
       aria-label={product.title}
     >
       <div className="fixed inset-0 bg-[#0A1628]/70 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl grid grid-cols-1 md:grid-cols-2">
+      <div className="relative bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="grid grid-cols-1 md:grid-cols-2 relative">
         <button
           type="button"
           onClick={onClose}
@@ -219,8 +250,76 @@ export function ProductDetailModal({
                 {isOwned || isPending ? 'Pesan Lagi ke Keranjang' : 'Tambah ke Keranjang'}
               </button>
             </div>
+            {waInquiryUrl && (
+              <a
+                href={waInquiryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold border border-[#15803D] bg-white text-[#15803D] hover:bg-[#F0FDF4] transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                Tanya Produk via WhatsApp
+              </a>
+            )}
           </div>
         </div>
+        </div>
+
+        {sortedRelated.length > 0 && onSelectProduct && (
+          <div className="px-6 sm:px-8 py-6 bg-white border-t border-[#D9E1EC] space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-serif text-lg font-semibold text-[#0F172A]">
+                Produk Terkait Lainnya
+              </h3>
+              <span className="text-[11px] font-medium text-[#64748B]">
+                1x beli tetap buka semua bonus
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {sortedRelated.map((rel) => {
+                const relDiscount =
+                  rel.comparePrice && rel.comparePrice > rel.price
+                    ? Math.round(((rel.comparePrice - rel.price) / rel.comparePrice) * 100)
+                    : 0;
+                return (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => onSelectProduct(rel)}
+                    className="group text-left bg-[#F6F8FB] border border-[#D9E1EC] hover:border-[#2563EB] transition-colors overflow-hidden flex flex-col cursor-pointer"
+                  >
+                    <div className="aspect-[4/3] bg-[#0F2242] overflow-hidden relative">
+                      <SafeImage
+                        src={rel.imageUrl}
+                        alt={rel.title}
+                        fallbackTitle={rel.title}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                      {relDiscount >= 1 && (
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 text-[10px] font-bold font-mono bg-[#B91C1C] text-white">
+                          -{relDiscount}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
+                      <div>
+                        <p className="text-[11px] font-semibold text-[#1D4ED8] truncate">
+                          {rel.category}
+                        </p>
+                        <p className="font-serif text-sm font-semibold text-[#0F172A] line-clamp-2 leading-snug group-hover:text-[#B91C1C] transition-colors">
+                          {rel.title}
+                        </p>
+                      </div>
+                      <p className="font-mono text-xs font-semibold tabular-nums text-[#B91C1C] pt-1">
+                        {formatIDR(rel.price)}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

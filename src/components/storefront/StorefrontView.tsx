@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { ArrowRight, BookOpen, Briefcase, CheckCircle2, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock, Wrench } from 'lucide-react';
 import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
+import { COURSE_PROGRESS_EVENT, getCourseProgressStats } from '../../lib/courseProgress';
 import { SafeImage } from '../common/SafeImage';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { OfflineIndicator } from '../common/OfflineIndicator';
@@ -73,10 +74,18 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const [productSearch, setProductSearch] = useState('');
   const [productFilter, setProductFilter] = useState<string>('all');
+  const [productSort, setProductSort] = useState<'default' | 'price-asc' | 'price-desc' | 'discount' | 'featured'>('default');
   const [courseSearch, setCourseSearch] = useState('');
   const [courseCategory, setCourseCategory] = useState('Semua');
   const [articleSearch, setArticleSearch] = useState('');
   const [articleCategory, setArticleCategory] = useState('Semua');
+  const [progressTick, setProgressTick] = useState(0);
+
+  useEffect(() => {
+    const onProgress = () => setProgressTick((t) => t + 1);
+    window.addEventListener(COURSE_PROGRESS_EVENT, onProgress);
+    return () => window.removeEventListener(COURSE_PROGRESS_EVENT, onProgress);
+  }, []);
 
   const publishedProducts = useMemo(
     () => products.filter((p) => p.status === 'published'),
@@ -150,7 +159,7 @@ export function StorefrontView({
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    return publishedProducts.filter((p) => {
+    const list = publishedProducts.filter((p) => {
       const matchCat = matchesQuickProductFilter(p.category, productFilter);
       const matchQ =
         !q ||
@@ -159,7 +168,23 @@ export function StorefrontView({
         p.category.toLowerCase().includes(q);
       return matchCat && matchQ;
     });
-  }, [publishedProducts, productFilter, productSearch]);
+    if (productSort === 'default') return list;
+    const copy = [...list];
+    if (productSort === 'price-asc') {
+      copy.sort((a, b) => a.price - b.price);
+    } else if (productSort === 'price-desc') {
+      copy.sort((a, b) => b.price - a.price);
+    } else if (productSort === 'discount') {
+      const disc = (p: Product) =>
+        p.comparePrice && p.comparePrice > p.price
+          ? (p.comparePrice - p.price) / p.comparePrice
+          : 0;
+      copy.sort((a, b) => disc(b) - disc(a) || a.price - b.price);
+    } else if (productSort === 'featured') {
+      copy.sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
+    }
+    return copy;
+  }, [publishedProducts, productFilter, productSearch, productSort]);
 
   const filteredCourses = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
@@ -194,6 +219,10 @@ export function StorefrontView({
       getYouTubeThumbnailUrl(course.previewYoutubeUrl || course.youtubeUrl) ||
       '';
     const hasPreview = !hasCourseAccess && Boolean(course.previewYoutubeUrl);
+    const progress =
+      progressTick >= 0 && hasCourseAccess
+        ? getCourseProgressStats(user?.uid, course.id, course.lessonCount ?? 0)
+        : null;
     return (
       <article
         key={course.id}
@@ -247,6 +276,26 @@ export function StorefrontView({
               </h3>
             </button>
             <p className="text-sm text-[#334155] line-clamp-2 leading-relaxed">{course.shortDesc}</p>
+            {progress && progress.completed > 0 && (
+              <div className="pt-1 space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                  <span className={progress.isComplete ? 'text-[#15803D] font-semibold' : 'text-[#1D4ED8] font-semibold'}>
+                    {progress.isComplete
+                      ? 'Selesai 100%'
+                      : `${progress.completed}/${progress.total} materi selesai`}
+                  </span>
+                  <span className="text-[#64748B]">{progress.percent}%</span>
+                </div>
+                <div className="w-full h-1.5 bg-[#E2E8F0] overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      progress.isComplete ? 'bg-[#15803D]' : 'bg-[#1D4ED8]'
+                    }`}
+                    style={{ width: `${progress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
@@ -737,15 +786,33 @@ export function StorefrontView({
                 })}
               </div>
 
-              <div className="relative w-full lg:w-72 shrink-0">
-                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Cari produk digital..."
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
+                <select
+                  aria-label="Urutkan produk"
+                  value={productSort}
+                  onChange={(e) =>
+                    setProductSort(
+                      e.target.value as 'default' | 'price-asc' | 'price-desc' | 'discount' | 'featured'
+                    )
+                  }
+                  className="px-3 py-2 text-xs font-semibold bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none cursor-pointer sm:w-44 shrink-0"
+                >
+                  <option value="default">Urutan: Rekomendasi</option>
+                  <option value="price-asc">Harga: Termurah</option>
+                  <option value="price-desc">Harga: Termahal</option>
+                  <option value="discount">Diskon Terbesar</option>
+                  <option value="featured">Produk Unggulan</option>
+                </select>
+                <div className="relative w-full sm:w-64 shrink-0">
+                  <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Cari produk digital..."
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
 

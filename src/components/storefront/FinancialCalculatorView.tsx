@@ -315,9 +315,9 @@ export function FinancialCalculatorView({
           onNavigate={onNavigate}
         />
       ) : activeTab === 'hooks' ? (
-        <BankHookSection />
+        <BankHookSection userId={userId} />
       ) : activeTab === 'directory' ? (
-        <AiDirectorySection />
+        <AiDirectorySection userId={userId} />
       ) : activeTab === 'budget' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Input Panel */}

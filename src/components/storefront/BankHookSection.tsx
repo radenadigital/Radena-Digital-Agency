@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Bookmark,
   Check,
   Copy,
   Eye,
@@ -18,18 +19,69 @@ import {
   type HookTemplateItem,
 } from '../../lib/hookLibrary';
 
-export function BankHookSection() {
+interface BankHookSectionProps {
+  userId?: string;
+}
+
+export function BankHookSection({ userId }: BankHookSectionProps) {
   const [formulaFilter, setFormulaFilter] = useState<string>('Semua');
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [activeHook, setActiveHook] = useState<HookTemplateItem | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [copiedMode, setCopiedMode] = useState<'hook' | 'full' | null>(null);
   const [quickCopiedId, setQuickCopiedId] = useState<string | null>(null);
 
+  const favStorageKey = `radena_fav_hook_${userId || 'guest'}`;
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      if (!raw) {
+        setFavoriteIds(new Set());
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      setFavoriteIds(new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []));
+    } catch {
+      setFavoriteIds(new Set());
+    }
+  }, [favStorageKey]);
+
+  const toggleFavorite = (id: string) => {
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem(favStorageKey, JSON.stringify([...next]));
+      } catch {
+        // Storage optional
+      }
+      return next;
+    });
+  };
+
+  const savedFavoriteCount = useMemo(
+    () => HOOK_LIBRARY.filter((item) => favoriteIds.has(item.id)).length,
+    [favoriteIds]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return HOOK_LIBRARY.filter((item) => {
-      const matchFormula = formulaFilter === 'Semua' || item.formula === formulaFilter;
+      const matchFav = !showFavoritesOnly || favoriteIds.has(item.id);
+      const matchFormula = showFavoritesOnly || formulaFilter === 'Semua' || item.formula === formulaFilter;
       const matchQ =
         !q ||
         item.titleId.toLowerCase().includes(q) ||
@@ -37,9 +89,9 @@ export function BankHookSection() {
         item.exampleId.toLowerCase().includes(q) ||
         item.formula.toLowerCase().includes(q) ||
         item.platform.toLowerCase().includes(q);
-      return matchFormula && matchQ;
+      return matchFav && matchFormula && matchQ;
     });
-  }, [formulaFilter, search]);
+  }, [favoriteIds, formulaFilter, search, showFavoritesOnly]);
 
   const formulaCounts = useMemo(() => {
     const map: Record<string, number> = { Semua: HOOK_LIBRARY.length };
@@ -108,12 +160,15 @@ export function BankHookSection() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {(['Semua', ...HOOK_FORMULAS] as const).map((formula) => {
-            const active = formulaFilter === formula;
+            const active = !showFavoritesOnly && formulaFilter === formula;
             return (
               <button
                 key={formula}
                 type="button"
-                onClick={() => setFormulaFilter(formula)}
+                onClick={() => {
+                  setShowFavoritesOnly(false);
+                  setFormulaFilter(formula);
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
@@ -127,6 +182,19 @@ export function BankHookSection() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setShowFavoritesOnly((prev) => !prev)}
+            aria-pressed={showFavoritesOnly}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              showFavoritesOnly
+                ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] hover:border-[#2563EB]'
+            }`}
+          >
+            <Bookmark className={`w-3.5 h-3.5 ${showFavoritesOnly ? 'fill-[#FACC15] text-[#FACC15]' : ''}`} />
+            Favorit ({savedFavoriteCount})
+          </button>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -158,14 +226,31 @@ export function BankHookSection() {
 
       {/* Hook Cards Grid */}
       {filtered.length === 0 ? (
-        <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-2">
-          <p className="font-serif text-xl text-[#0F2242]">Template hook tidak ditemukan</p>
-          <p className="text-sm text-[#64748B]">Sesuaikan formula atau kata kunci pencarian.</p>
+        <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-3">
+          {showFavoritesOnly && <Bookmark className="w-6 h-6 text-[#94A3B8] mx-auto" />}
+          <p className="font-serif text-xl text-[#0F2242]">
+            {showFavoritesOnly ? 'Belum ada hook favorit' : 'Template hook tidak ditemukan'}
+          </p>
+          <p className="text-sm text-[#64748B]">
+            {showFavoritesOnly
+              ? 'Klik ikon simpan pada kartu hook untuk mengumpulkannya di sini.'
+              : 'Sesuaikan formula atau kata kunci pencarian.'}
+          </p>
+          {showFavoritesOnly && (
+            <button
+              type="button"
+              onClick={() => setShowFavoritesOnly(false)}
+              className="inline-flex items-center px-4 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer"
+            >
+              Lihat Semua Hook
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filtered.map((item) => {
             const isCopied = quickCopiedId === item.id;
+            const isFav = favoriteIds.has(item.id);
             return (
               <article
                 key={item.id}
@@ -192,19 +277,35 @@ export function BankHookSection() {
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-[#EEF2F7] flex flex-wrap items-center justify-between gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickCopyExample(item)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:border-[#1D4ED8] hover:text-[#0F2242] transition-colors cursor-pointer"
-                  >
-                    {isCopied ? <Check className="w-3.5 h-3.5 text-[#15803D]" /> : <Copy className="w-3.5 h-3.5" />}
-                    {isCopied ? 'Contoh Tersalin' : 'Salin Contoh'}
-                  </button>
+                <div className="pt-3 border-t border-[#EEF2F7] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(item.id)}
+                      aria-pressed={isFav}
+                      aria-label={isFav ? `Hapus ${item.titleId} dari favorit` : `Simpan ${item.titleId} ke favorit`}
+                      title={isFav ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                      className={`inline-flex items-center justify-center w-8 h-8 border transition-colors cursor-pointer shrink-0 ${
+                        isFav
+                          ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                          : 'bg-white border-[#CBD5E1] text-[#475569] hover:border-[#2563EB] hover:text-[#1D4ED8]'
+                      }`}
+                    >
+                      <Bookmark className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FACC15]' : ''}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickCopyExample(item)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:border-[#1D4ED8] hover:text-[#0F2242] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {isCopied ? <Check className="w-3.5 h-3.5 text-[#15803D]" /> : <Copy className="w-3.5 h-3.5" />}
+                      {isCopied ? 'Contoh Tersalin' : 'Salin Contoh'}
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => openBuilder(item)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     Susun Skrip Lengkap
@@ -219,7 +320,7 @@ export function BankHookSection() {
       {/* Hook Script Builder Modal */}
       {activeHook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={activeHook.titleId}

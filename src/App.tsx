@@ -742,17 +742,127 @@ export function RadenaApp() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Dynamic document title for better UX & link sharing
+  // Dynamic document title, OpenGraph/Twitter tags, canonical URL & JSON-LD structured data
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const defaultTitle = VIEW_TITLES[currentView] || VIEW_TITLES.home;
+    const defaultDesc =
+      'Jelajahi e-book, e-course, tools web praktis, prompt AI, dan jasa website UMKM. Sekali beli, buka seluruh akses dan bonus di Radena Digital.';
+    const defaultImage = `${window.location.origin}/assets/promo-all-access-radena-digital.jpg`;
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+
+    let title = defaultTitle;
+    let desc = defaultDesc;
+    let image = defaultImage;
+    let ogType = 'website';
+    let dynamicSchema: Record<string, unknown> | null = null;
+
     if (selectedProduct) {
-      document.title = `${selectedProduct.title} — Radena Digital`;
+      title = `${selectedProduct.title} — Radena Digital`;
+      desc = (selectedProduct.shortDesc || selectedProduct.description || defaultDesc).slice(0, 160);
+      if (selectedProduct.imageUrl?.startsWith('https://')) {
+        image = selectedProduct.imageUrl;
+      }
+      ogType = 'product';
+      dynamicSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: selectedProduct.title,
+        description: (selectedProduct.shortDesc || selectedProduct.description || '').slice(0, 300),
+        category: selectedProduct.category,
+        image,
+        url: canonicalUrl,
+        offers: {
+          '@type': 'Offer',
+          price: selectedProduct.price,
+          priceCurrency: 'IDR',
+          availability:
+            selectedProduct.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+          url: canonicalUrl,
+        },
+      };
     } else if (selectedCourse) {
-      document.title = `${selectedCourse.title} — Kelas Radena Digital`;
+      title = `${selectedCourse.title} — Kelas Radena Digital`;
+      desc = (selectedCourse.shortDesc || selectedCourse.description || defaultDesc).slice(0, 160);
+      if (selectedCourse.imageUrl?.startsWith('https://')) {
+        image = selectedCourse.imageUrl;
+      }
+      dynamicSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'Course',
+        name: selectedCourse.title,
+        description: (selectedCourse.shortDesc || selectedCourse.description || '').slice(0, 300),
+        provider: {
+          '@type': 'Organization',
+          name: 'Radena Digital',
+          url: window.location.origin,
+        },
+        educationalLevel: selectedCourse.level,
+        url: canonicalUrl,
+      };
     } else if (selectedArticle) {
-      document.title = `${selectedArticle.title} — Radena Digital`;
-    } else {
-      document.title = VIEW_TITLES[currentView] || VIEW_TITLES.home;
+      title = `${selectedArticle.title} — Radena Digital`;
+      desc = (selectedArticle.excerpt || defaultDesc).slice(0, 160);
+      if (selectedArticle.imageUrl?.startsWith('https://')) {
+        image = selectedArticle.imageUrl;
+      }
+      ogType = 'article';
+      dynamicSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: selectedArticle.title,
+        description: (selectedArticle.excerpt || '').slice(0, 300),
+        image,
+        author: {
+          '@type': 'Person',
+          name: selectedArticle.authorName || 'Radena Digital',
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'Radena Digital',
+          url: window.location.origin,
+        },
+        mainEntityOfPage: canonicalUrl,
+      };
+    }
+
+    document.title = title;
+
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute('content', content);
+    };
+
+    setMeta('meta[name="description"]', desc);
+    setMeta('meta[property="og:type"]', ogType);
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', desc);
+    setMeta('meta[property="og:url"]', canonicalUrl);
+    setMeta('meta[property="og:image"]', image);
+    setMeta('meta[name="twitter:title"]', title);
+    setMeta('meta[name="twitter:description"]', desc);
+    setMeta('meta[name="twitter:image"]', image);
+
+    const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonicalEl) {
+      canonicalEl.setAttribute('href', canonicalUrl);
+    }
+
+    const scriptId = 'radena-dynamic-jsonld';
+    const existingScript = document.getElementById(scriptId);
+    if (dynamicSchema) {
+      const script = existingScript ?? document.createElement('script');
+      script.id = scriptId;
+      script.setAttribute('type', 'application/ld+json');
+      script.textContent = JSON.stringify(dynamicSchema);
+      if (!existingScript) {
+        document.head.appendChild(script);
+      }
+    } else if (existingScript) {
+      existingScript.remove();
     }
   }, [currentView, selectedArticle, selectedCourse, selectedProduct]);
 
@@ -2460,6 +2570,8 @@ export function RadenaApp() {
 
       <ProductDetailModal
         product={selectedProduct}
+        relatedProducts={displayProducts}
+        whatsappNumber={settings.whatsappNumber}
         isOwned={selectedProduct ? ownedProductIds.has(selectedProduct.id) : false}
         isPending={
           selectedProduct
@@ -2468,6 +2580,7 @@ export function RadenaApp() {
         }
         onClose={closeProductModal}
         onAddToCart={handleAddToCart}
+        onSelectProduct={openProductModal}
         onOpenAccess={() => navigateToView('admin', 'access')}
         onViewMyOrders={() => navigateToView('admin', 'orders')}
       />
@@ -2477,6 +2590,7 @@ export function RadenaApp() {
         relatedCourses={publicCourses.filter((c) => c.id !== selectedCourse?.id)}
         hasCourseAccess={hasCourseAccess}
         isSignedIn={Boolean(user)}
+        userId={user?.uid}
         onClose={closeCourseModal}
         onSelectCourse={openCourseModal}
         onGoToProducts={() => navigateToView('products')}
