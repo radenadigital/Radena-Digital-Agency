@@ -131,6 +131,11 @@
         "contactEmail": { "type": "string", "maxLength": 160 },
         "whatsappNumber": { "type": "string", "maxLength": 25 },
         "paymentInfo": { "type": "string", "maxLength": 800 },
+        "promoBarEnabled": { "type": "boolean" },
+        "promoBarText": { "type": "string", "maxLength": 160 },
+        "promoBarCode": { "type": "string", "maxLength": 30 },
+        "promoBarCtaLabel": { "type": "string", "maxLength": 36 },
+        "promoBarCtaTarget": { "type": "string", "enum": ["products", "courses", "tools", "articles", "register"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["heroEyebrow", "heroTitle", "heroSubtitle", "heroCtaText", "aboutTitle", "aboutBody", "contactEmail", "updatedAt"]

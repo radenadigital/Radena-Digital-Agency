@@ -54,6 +54,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   contactEmail: 'radena.digital@gmail.com',
   whatsappNumber: '6282297658084',
   paymentInfo: DEFAULT_PAYMENT_INFO_TEXT,
+  promoBarEnabled: false,
+  promoBarText: 'Promo All-Access: 1x beli produk langsung buka semua Kelas Video, Aset Digital Plus & Prompt AI.',
+  promoBarCode: '',
+  promoBarCtaLabel: 'Lihat Katalog',
+  promoBarCtaTarget: 'products',
 };
 
 export const PREVIEW_PRODUCTS: Product[] = [

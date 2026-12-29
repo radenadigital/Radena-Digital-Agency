@@ -121,6 +121,8 @@ export interface UserProfile {
   updatedAt?: Timestamp | string | null;
 }
 
+export type PromoBarTarget = 'products' | 'courses' | 'tools' | 'articles' | 'register';
+
 export interface SiteSettings {
   heroEyebrow: string;
   heroTitle: string;
@@ -131,6 +133,11 @@ export interface SiteSettings {
   contactEmail: string;
   whatsappNumber?: string;
   paymentInfo?: string;
+  promoBarEnabled?: boolean;
+  promoBarText?: string;
+  promoBarCode?: string;
+  promoBarCtaLabel?: string;
+  promoBarCtaTarget?: PromoBarTarget;
   updatedAt?: Timestamp | string | null;
 }
 
@@ -271,6 +278,7 @@ export type AdminTab =
   | 'articles'
   | 'coupons'
   | 'orders'
+  | 'wa-followup'
   | 'access'
   | 'course-access'
   | 'aset-plus'

@@ -12,6 +12,7 @@ import {
   Plus,
   Printer,
   Search,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -24,6 +25,7 @@ import type {
   PaymentProofUpload,
   Product,
   ProductAccess,
+  PromoBarTarget,
   SiteSettings,
   UserProfile,
 } from '../../types/cms';
@@ -40,97 +42,12 @@ import {
   DEFAULT_PAYMENT_INFO_TEXT,
   PaymentInstructionsCard,
 } from '../common/PaymentInstructionsCard';
-
-type FollowUpTemplateKey = 'reminder' | 'payment' | 'last-call' | 'delivery';
-
-const FOLLOW_UP_TEMPLATE_LABELS: Array<{ key: FollowUpTemplateKey; label: string; hint: string }> = [
-  { key: 'reminder', label: 'Pengingat Ramah', hint: 'Pesanan menunggu bayar' },
-  { key: 'payment', label: 'Rekening & QRIS', hint: 'Kirim ulang info bayar' },
-  { key: 'last-call', label: 'Follow-up Terakhir', hint: 'Tanyakan kendala bayar' },
-  { key: 'delivery', label: 'Kirim Akses', hint: 'Tautan produk lunas' },
-];
-
-function buildFollowUpMessage(
-  order: Order,
-  template: FollowUpTemplateKey,
-  access: ProductAccess | undefined,
-  settings: SiteSettings
-): string {
-  const paymentText =
-    settings.paymentInfo &&
-    !settings.paymentInfo.startsWith('Instruksi transfer bank / QRIS akan dikirimkan')
-      ? settings.paymentInfo
-      : DEFAULT_PAYMENT_INFO_TEXT;
-
-  const siteUrl = typeof window !== 'undefined' ? window.location.origin : 'https://mesindigital.web.id';
-
-  if (template === 'reminder') {
-    return [
-      `Halo ${order.customerName}, salam hangat dari Radena Digital!`,
-      '',
-      `Kami mengingatkan pesanan Anda berikut masih menunggu pembayaran:`,
-      `• Kode Pesanan: ${order.orderCode}`,
-      `• Produk: ${order.productTitle} (${order.quantity}x)`,
-      `• Total Tagihan: ${formatIDR(order.totalAmount)}`,
-      '',
-      `Jika sudah melakukan transfer, silakan balas pesan ini atau unggah bukti bayar di menu Riwayat Pesanan (${siteUrl}/dashboard) agar akses produk & semua bonus segera kami aktifkan.`,
-      '',
-      'Ada pertanyaan sebelum transfer? Balas pesan ini ya, siap membantu!',
-    ].join('\n');
-  }
-
-  if (template === 'payment') {
-    return [
-      `Halo ${order.customerName}, berikut rincian pembayaran untuk pesanan Anda di Radena Digital:`,
-      `• Kode Pesanan: ${order.orderCode}`,
-      `• Produk: ${order.productTitle}`,
-      `• Total: ${formatIDR(order.totalAmount)}`,
-      '',
-      paymentText,
-      '',
-      'Setelah transfer, mohon kirimkan bukti bayar di chat ini atau melalui Dashboard agar pesanan segera diproses. Terima kasih!',
-    ].join('\n');
-  }
-
-  if (template === 'last-call') {
-    return [
-      `Halo ${order.customerName}, apa kabar?`,
-      '',
-      `Kami ingin menanyakan kelanjutan pesanan Anda di Radena Digital:`,
-      `• Kode: ${order.orderCode}`,
-      `• Produk: ${order.productTitle}`,
-      `• Total: ${formatIDR(order.totalAmount)}`,
-      '',
-      `Apakah ada kendala saat proses transfer atau ingin kami bantu lewat metode pembayaran lain? Jika masih berminat, kabari kami ya supaya kuota & bonus All-Access tetap kami amankan untuk Anda.`,
-    ].join('\n');
-  }
-
-  if (access?.accessUrl) {
-    return [
-      `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
-      `• Kode Pesanan: ${order.orderCode}`,
-      `• Produk: ${order.productTitle}`,
-      '',
-      `Berikut tautan akses / unduh produk digital Anda:`,
-      access.accessUrl,
-      access.accessNote ? `\nCatatan: ${access.accessNote}` : '',
-      '',
-      `Semua bonus All-Access & Kelas juga bisa dibuka langsung lewat Dashboard Anda di ${siteUrl}/dashboard. Selamat belajar & semoga bermanfaat!`,
-    ]
-      .filter((line) => line !== undefined)
-      .join('\n');
-  }
-
-  return [
-    `Halo ${order.customerName}, terima kasih atas pesanan Anda di Radena Digital!`,
-    `• Kode Pesanan: ${order.orderCode}`,
-    `• Produk: ${order.productTitle}`,
-    '',
-    `Pembayaran Anda telah kami terima dan akses produk serta bonus All-Access sudah aktif di Dashboard akun Anda (${siteUrl}/dashboard).`,
-    '',
-    'Jika butuh bantuan saat membuka materi, langsung balas pesan ini ya. Selamat berkarya!',
-  ].join('\n');
-}
+import {
+  FOLLOW_UP_TEMPLATE_LABELS,
+  buildFollowUpMessage,
+  recordFollowUpSent,
+  type FollowUpTemplateKey,
+} from '../../lib/whatsappFollowUp';
 
 interface OrdersPanelProps {
   orders: Order[];
@@ -716,7 +633,7 @@ export function OrdersPanel({
 
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-[#0F2242]">Pilih Template Pesan</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {FOLLOW_UP_TEMPLATE_LABELS.map((tpl) => {
                       const active = followUpTemplate === tpl.key;
                       return (
@@ -817,6 +734,7 @@ export function OrdersPanel({
                         href={followUpWaUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => recordFollowUpSent(followUpOrder.id, followUpTemplate)}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
@@ -1528,6 +1446,120 @@ export function SiteSettingsPanel({ settings, isAdmin, onSaveSettings }: SiteSet
               className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
             />
           </div>
+        </div>
+
+        {/* Banner Promo Atas */}
+        <div className="pt-4 border-t border-[#EEF2F7] space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <Tag className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-semibold text-[#0F2242]">Banner Promo Atas (Pengumuman Web)</h3>
+                <p className="text-xs text-[#64748B]">
+                  Tampil di atas header seluruh halaman publik dengan tombol salin kode kupon &amp; CTA cepat.
+                </p>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F2242] shrink-0 cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={!isAdmin}
+                checked={Boolean(form.promoBarEnabled)}
+                onChange={(e) => setForm((f) => ({ ...f, promoBarEnabled: e.target.checked }))}
+                className="w-4 h-4 accent-[#B91C1C] cursor-pointer"
+              />
+              Aktif
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#334155] mb-1">Teks Pengumuman Promo</label>
+            <input
+              type="text"
+              maxLength={160}
+              disabled={!isAdmin}
+              value={form.promoBarText || ''}
+              onChange={(e) => setForm((f) => ({ ...f, promoBarText: e.target.value }))}
+              placeholder="Contoh: Promo Akhir Tahun: Diskon 30% semua E-Book & Web App!"
+              className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-[#334155] mb-1">
+                Kode Kupon (Opsional)
+              </label>
+              <input
+                type="text"
+                maxLength={30}
+                disabled={!isAdmin}
+                value={form.promoBarCode || ''}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, promoBarCode: e.target.value.toUpperCase() }))
+                }
+                placeholder="RADENA30"
+                className="w-full px-3.5 py-2 text-sm font-mono uppercase bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#334155] mb-1">
+                Label Tombol CTA
+              </label>
+              <input
+                type="text"
+                maxLength={36}
+                disabled={!isAdmin}
+                value={form.promoBarCtaLabel || ''}
+                onChange={(e) => setForm((f) => ({ ...f, promoBarCtaLabel: e.target.value }))}
+                placeholder="Lihat Katalog"
+                className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#334155] mb-1">
+                Tujuan Tombol CTA
+              </label>
+              <select
+                disabled={!isAdmin}
+                value={form.promoBarCtaTarget || 'products'}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    promoBarCtaTarget: e.target.value as PromoBarTarget,
+                  }))
+                }
+                className="w-full px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F6F8FB]"
+              >
+                <option value="products">Katalog Produk</option>
+                <option value="courses">Kelas &amp; eCourse</option>
+                <option value="tools">Tools &amp; Prompt Gratis</option>
+                <option value="articles">Artikel Edukasi</option>
+                <option value="register">Daftar Gratis</option>
+              </select>
+            </div>
+          </div>
+
+          {(form.promoBarText || '').trim() && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-[#64748B]">Pratinjau Banner:</p>
+              <div className="bg-[#B91C1C] text-white px-4 py-2 border border-[#FACC15]/50 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs">
+                <span className="font-medium">{form.promoBarText}</span>
+                {form.promoBarCode?.trim() && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-bold bg-[#0A1628]/80 text-[#FACC15] border border-[#FACC15]/60">
+                    {form.promoBarCode.trim().toUpperCase()}
+                  </span>
+                )}
+                {form.promoBarCtaLabel?.trim() && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold bg-[#FACC15] text-[#0A1628]">
+                    {form.promoBarCtaLabel.trim()}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {savedMsg && <p className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] p-2.5">{savedMsg}</p>}

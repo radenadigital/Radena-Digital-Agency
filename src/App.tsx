@@ -65,12 +65,14 @@ import type {
   PaymentProofUpload,
   Product,
   ProductAccess,
+  PromoBarTarget,
   SiteSettings,
   UserProfile,
   UserRole,
 } from './types/cms';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Navbar } from './components/storefront/Navbar';
+import { GlobalSearchModal } from './components/storefront/GlobalSearchModal';
 import { StorefrontView } from './components/storefront/StorefrontView';
 import { CartDrawer, type AppliedCoupon } from './components/storefront/CartDrawer';
 import { ProductDetailModal } from './components/storefront/ProductDetailModal';
@@ -247,10 +249,22 @@ export function RadenaApp() {
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const notify = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
     setToast({ text, tone });
@@ -2317,7 +2331,13 @@ export function RadenaApp() {
     const cleanWa = normalizeWhatsAppNumber(data.whatsappNumber);
     const cleanPayment = (data.paymentInfo || '').trim().slice(0, 800);
     try {
-      const nextPayload = {
+      const validTargets: PromoBarTarget[] = ['products', 'courses', 'tools', 'articles', 'register'];
+      const promoTarget: PromoBarTarget = validTargets.includes(
+        (data.promoBarCtaTarget || 'products') as PromoBarTarget
+      )
+        ? ((data.promoBarCtaTarget || 'products') as PromoBarTarget)
+        : 'products';
+      const nextPayload: SiteSettings = {
         heroEyebrow: data.heroEyebrow.trim(),
         heroTitle: data.heroTitle.trim(),
         heroSubtitle: data.heroSubtitle.trim(),
@@ -2327,6 +2347,11 @@ export function RadenaApp() {
         contactEmail: data.contactEmail.trim(),
         whatsappNumber: cleanWa,
         paymentInfo: cleanPayment,
+        promoBarEnabled: Boolean(data.promoBarEnabled),
+        promoBarText: (data.promoBarText || '').trim().slice(0, 160),
+        promoBarCode: (data.promoBarCode || '').trim().toUpperCase().slice(0, 30),
+        promoBarCtaLabel: (data.promoBarCtaLabel || '').trim().slice(0, 36),
+        promoBarCtaTarget: promoTarget,
       };
       await setDoc(doc(db, 'siteSettings', 'main'), {
         ...nextPayload,
@@ -2516,6 +2541,8 @@ export function RadenaApp() {
           <Navbar
             currentView={currentView}
             onNavigate={(view) => navigateToView(view)}
+            onOpenSearch={() => setSearchOpen(true)}
+            settings={settings}
             isSignedIn={Boolean(user)}
           />
           <StorefrontView
@@ -2572,6 +2599,7 @@ export function RadenaApp() {
         product={selectedProduct}
         relatedProducts={displayProducts}
         whatsappNumber={settings.whatsappNumber}
+        userId={user?.uid}
         isOwned={selectedProduct ? ownedProductIds.has(selectedProduct.id) : false}
         isPending={
           selectedProduct
@@ -2601,6 +2629,17 @@ export function RadenaApp() {
         article={selectedArticle}
         related={displayArticles.filter((a) => a.id !== selectedArticle?.id)}
         onClose={closeArticleModal}
+        onSelectArticle={openArticleModal}
+      />
+
+      <GlobalSearchModal
+        open={searchOpen}
+        products={displayProducts}
+        courses={publicCourses}
+        articles={displayArticles}
+        onClose={() => setSearchOpen(false)}
+        onSelectProduct={openProductModal}
+        onSelectCourse={openCourseModal}
         onSelectArticle={openArticleModal}
       />
 

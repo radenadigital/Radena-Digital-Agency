@@ -15,6 +15,7 @@ import {
   KeyRound,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   PlayCircle,
   Settings,
@@ -58,6 +59,7 @@ import { AsetDigitalPlusPanel } from './AsetDigitalPlusPanel';
 import { ExtraBonusPanel, type ExtraBonusFormInput } from './ExtraBonusPanel';
 import { UsersPanel, type CustomerFormInput, type CustomerSummaryRow } from './UsersPanel';
 import { OrdersPanel, SiteSettingsPanel } from './OrdersAndSettingsPanel';
+import { WhatsAppFollowUpPanel } from './WhatsAppFollowUpPanel';
 import { BackupExportPanel } from './BackupExportPanel';
 import { PromoStudioPanel } from './PromoStudioPanel';
 import { PromptLibrarySection } from '../storefront/PromptLibrarySection';
@@ -180,6 +182,7 @@ const ADMIN_SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Transaksi & Pelanggan',
     items: [
       { tab: 'orders', label: 'Pesanan', icon: ShoppingCart },
+      { tab: 'wa-followup', label: 'Follow-up WA', icon: MessageCircle },
       { tab: 'coupons', label: 'Kupon & Promo', icon: Tag },
       { tab: 'inquiries', label: 'Pesan Masuk', icon: Inbox },
       { tab: 'users', label: 'Manajemen Pengguna', icon: Users },
@@ -372,7 +375,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
             {section.items.map(({ tab, label, icon: Icon }) => {
               const active = activeTab === tab;
               const badgeCount =
-                tab === 'inquiries'
+                tab === 'wa-followup' && props.canEditCms
+                  ? props.orders.filter((o) => o.status === 'pending').length
+                  : tab === 'inquiries'
                   ? props.inquiries.filter((i) => i.status === 'new').length
                   : tab === 'access' && !props.canEditCms
                   ? props.orders.filter(
@@ -500,6 +505,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               products={props.products}
               articles={props.articles}
               users={props.users}
+              inquiries={props.inquiries}
               isAdmin={props.isAdmin}
               onExportCsv={props.onExportCsv}
               onSeedDemoData={props.onSeedDemoData}
@@ -573,6 +579,19 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onDeleteOrder={props.onDeleteOrder}
               onOpenCourseAccess={() => handleSelectTab('course-access')}
               onCreateManualOrder={props.onCreateManualOrder}
+            />
+          )}
+
+          {activeTab === 'wa-followup' && (
+            <WhatsAppFollowUpPanel
+              orders={props.orders}
+              productAccessMap={props.productAccessMap}
+              users={props.users}
+              settings={props.settings}
+              isAdmin={props.isAdmin}
+              onUpdateStatus={props.onUpdateOrderStatus}
+              onOpenOrdersTab={() => handleSelectTab('orders')}
+              onNotify={props.onNotify}
             />
           )}
 

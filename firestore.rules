@@ -296,7 +296,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'heroEyebrow', 'heroTitle', 'heroSubtitle', 'heroCtaText',
-          'aboutTitle', 'aboutBody', 'contactEmail', 'whatsappNumber', 'paymentInfo', 'updatedAt'
+          'aboutTitle', 'aboutBody', 'contactEmail', 'whatsappNumber', 'paymentInfo',
+          'promoBarEnabled', 'promoBarText', 'promoBarCode', 'promoBarCtaLabel', 'promoBarCtaTarget',
+          'updatedAt'
         ]) &&
         data.heroEyebrow is string && data.heroEyebrow.size() <= 80 &&
         data.heroTitle is string && data.heroTitle.size() >= 4 && data.heroTitle.size() <= 140 &&
@@ -307,6 +309,11 @@ service cloud.firestore {
         data.contactEmail is string && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160 &&
         (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 25)) &&
         (!('paymentInfo' in data) || (data.paymentInfo is string && data.paymentInfo.size() <= 800)) &&
+        (!('promoBarEnabled' in data) || data.promoBarEnabled is bool) &&
+        (!('promoBarText' in data) || (data.promoBarText is string && data.promoBarText.size() <= 160)) &&
+        (!('promoBarCode' in data) || (data.promoBarCode is string && data.promoBarCode.size() <= 30)) &&
+        (!('promoBarCtaLabel' in data) || (data.promoBarCtaLabel is string && data.promoBarCtaLabel.size() <= 36)) &&
+        (!('promoBarCtaTarget' in data) || (data.promoBarCtaTarget in ['products', 'courses', 'tools', 'articles', 'register'])) &&
         data.updatedAt is timestamp;
     }
 

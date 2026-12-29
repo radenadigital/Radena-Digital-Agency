@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, BookOpen, Briefcase, CheckCircle2, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock, Wrench } from 'lucide-react';
+import { ArrowRight, BookOpen, Briefcase, CheckCircle2, Clock, GraduationCap, Heart, Lock, Play, Search, ShoppingBag, Unlock, Wrench } from 'lucide-react';
 import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
 import { COURSE_PROGRESS_EVENT, getCourseProgressStats } from '../../lib/courseProgress';
+import { WISHLIST_EVENT, getWishlistProductIds, toggleWishlistProduct } from '../../lib/productWishlist';
 import { SafeImage } from '../common/SafeImage';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { OfflineIndicator } from '../common/OfflineIndicator';
@@ -80,12 +81,22 @@ export function StorefrontView({
   const [articleSearch, setArticleSearch] = useState('');
   const [articleCategory, setArticleCategory] = useState('Semua');
   const [progressTick, setProgressTick] = useState(0);
+  const [wishlistIds, setWishlistIds] = useState<Set<string>>(() => getWishlistProductIds(user?.uid));
+
+  useEffect(() => {
+    setWishlistIds(getWishlistProductIds(user?.uid));
+  }, [user?.uid]);
 
   useEffect(() => {
     const onProgress = () => setProgressTick((t) => t + 1);
+    const onWishlist = () => setWishlistIds(getWishlistProductIds(user?.uid));
     window.addEventListener(COURSE_PROGRESS_EVENT, onProgress);
-    return () => window.removeEventListener(COURSE_PROGRESS_EVENT, onProgress);
-  }, []);
+    window.addEventListener(WISHLIST_EVENT, onWishlist);
+    return () => {
+      window.removeEventListener(COURSE_PROGRESS_EVENT, onProgress);
+      window.removeEventListener(WISHLIST_EVENT, onWishlist);
+    };
+  }, [user?.uid]);
 
   const publishedProducts = useMemo(
     () => products.filter((p) => p.status === 'published'),
@@ -157,10 +168,18 @@ export function StorefrontView({
     return ['Semua', ...Array.from(cats)];
   }, [publishedArticles]);
 
+  const savedProductCount = useMemo(
+    () => publishedProducts.filter((p) => wishlistIds.has(p.id)).length,
+    [publishedProducts, wishlistIds]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     const list = publishedProducts.filter((p) => {
-      const matchCat = matchesQuickProductFilter(p.category, productFilter);
+      const matchCat =
+        productFilter === 'wishlist'
+          ? wishlistIds.has(p.id)
+          : matchesQuickProductFilter(p.category, productFilter);
       const matchQ =
         !q ||
         p.title.toLowerCase().includes(q) ||
@@ -184,7 +203,7 @@ export function StorefrontView({
       copy.sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
     }
     return copy;
-  }, [publishedProducts, productFilter, productSearch, productSort]);
+  }, [publishedProducts, productFilter, productSearch, productSort, wishlistIds]);
 
   const filteredCourses = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
@@ -350,35 +369,52 @@ export function StorefrontView({
   const renderProductCard = (product: Product) => {
     const isOwned = Boolean(ownedProductIds?.has(product.id));
     const isPending = !isOwned && Boolean(pendingProductIds?.has(product.id));
+    const isSaved = wishlistIds.has(product.id);
     return (
       <article
         key={product.id}
         className="group bg-white border border-[#D9E1EC] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/60"
       >
-        <button
-          type="button"
-          onClick={() => onSelectProduct(product)}
-          className="relative block w-full aspect-[4/3] overflow-hidden bg-[#0F2242] cursor-pointer text-left"
-        >
-          <SafeImage
-            src={product.imageUrl}
-            alt={product.title}
-            fallbackTitle={product.title}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
+        <div className="relative w-full aspect-[4/3] overflow-hidden bg-[#0F2242]">
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product)}
+            className="block w-full h-full cursor-pointer text-left"
+          >
+            <SafeImage
+              src={product.imageUrl}
+              alt={product.title}
+              fallbackTitle={product.title}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          </button>
           {isOwned && (
-            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#15803D] text-white shadow-sm">
+            <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#15803D] text-white shadow-sm">
               <CheckCircle2 className="w-3 h-3" />
               Sudah Dimiliki
             </span>
           )}
           {isPending && (
-            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#FACC15] text-[#0F172A] shadow-sm">
+            <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold tracking-wide bg-[#FACC15] text-[#0F172A] shadow-sm">
               <Clock className="w-3 h-3" />
               Menunggu Bayar
             </span>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setWishlistIds(toggleWishlistProduct(user?.uid, product.id))}
+            aria-pressed={isSaved}
+            aria-label={isSaved ? `Hapus ${product.title} dari favorit` : `Simpan ${product.title} ke favorit`}
+            title={isSaved ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+            className={`absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center border shadow-sm transition-colors cursor-pointer ${
+              isSaved
+                ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
+                : 'bg-white/95 border-[#CBD5E1] text-[#334155] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isSaved ? 'fill-white' : ''}`} />
+          </button>
+        </div>
 
         <div className="p-5 flex-1 flex flex-col justify-between gap-4">
           <div className="space-y-2">
@@ -784,6 +820,27 @@ export function StorefrontView({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={productFilter === 'wishlist'}
+                  onClick={() => setProductFilter((prev) => (prev === 'wishlist' ? 'all' : 'wishlist'))}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                    productFilter === 'wishlist'
+                      ? 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                      : 'bg-white text-[#334155] border-[#D9E1EC] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 shrink-0 ${productFilter === 'wishlist' ? 'fill-white' : ''}`} />
+                  <span>Favorit</span>
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      productFilter === 'wishlist' ? 'text-white/90' : 'text-[#64748B]'
+                    }`}
+                  >
+                    ({savedProductCount})
+                  </span>
+                </button>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
@@ -819,9 +876,13 @@ export function StorefrontView({
             {filteredProducts.length === 0 ? (
               <div className="py-16 px-6 text-center bg-white border border-[#D9E1EC] space-y-4">
                 <div className="space-y-1.5">
-                  <p className="font-serif text-xl text-[#0F2242]">Produk tidak ditemukan</p>
+                  <p className="font-serif text-xl text-[#0F2242]">
+                    {productFilter === 'wishlist' ? 'Belum ada produk favorit' : 'Produk tidak ditemukan'}
+                  </p>
                   <p className="text-sm text-[#64748B]">
-                    {productFilter === 'ecourse' && publishedCourses.length > 0
+                    {productFilter === 'wishlist'
+                      ? 'Klik ikon hati pada produk yang kamu incar untuk menyimpannya di sini.'
+                      : productFilter === 'ecourse' && publishedCourses.length > 0
                       ? `Saat ini belum ada produk di kategori E-Course, tetapi tersedia ${publishedCourses.length} kelas video di halaman eCourse.`
                       : 'Coba gunakan kata kunci pencarian atau pilih kategori lainnya.'}
                   </p>

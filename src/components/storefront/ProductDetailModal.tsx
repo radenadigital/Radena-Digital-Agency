@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, MessageCircle, Minus, Plus, Share2, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Heart, MessageCircle, Minus, Plus, Share2, X } from 'lucide-react';
 import type { Product } from '../../types/cms';
 import { buildWhatsAppUrl, formatIDR } from '../../lib/formatters';
+import { WISHLIST_EVENT, getWishlistProductIds, toggleWishlistProduct } from '../../lib/productWishlist';
 import { SafeImage } from '../common/SafeImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
   relatedProducts?: Product[];
   whatsappNumber?: string;
+  userId?: string;
   isOwned?: boolean;
   isPending?: boolean;
   onClose: () => void;
@@ -21,6 +23,7 @@ export function ProductDetailModal({
   product,
   relatedProducts = [],
   whatsappNumber,
+  userId,
   isOwned = false,
   isPending = false,
   onClose,
@@ -31,11 +34,19 @@ export function ProductDetailModal({
 }: ProductDetailModalProps) {
   const [qty, setQty] = useState(1);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [wishlistIds, setWishlistIds] = useState<Set<string>>(() => getWishlistProductIds(userId));
 
   useEffect(() => {
     setQty(1);
     setCopiedLink(false);
   }, [product?.id]);
+
+  useEffect(() => {
+    setWishlistIds(getWishlistProductIds(userId));
+    const onWishlist = () => setWishlistIds(getWishlistProductIds(userId));
+    window.addEventListener(WISHLIST_EVENT, onWishlist);
+    return () => window.removeEventListener(WISHLIST_EVENT, onWishlist);
+  }, [userId]);
 
   if (!product) return null;
 
@@ -146,23 +157,38 @@ export function ProductDetailModal({
                   </>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyLink()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
-                    <span className="text-[#15803D]">Link Tersalin</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Salin Link</span>
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWishlistIds(toggleWishlistProduct(userId, product.id))}
+                  aria-pressed={wishlistIds.has(product.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                    wishlistIds.has(product.id)
+                      ? 'bg-[#B91C1C] border-[#B91C1C] text-white'
+                      : 'border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${wishlistIds.has(product.id) ? 'fill-white' : ''}`} />
+                  <span>{wishlistIds.has(product.id) ? 'Tersimpan' : 'Simpan'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLink()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                      <span className="text-[#15803D]">Link Tersalin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Salin Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {isOwned && (

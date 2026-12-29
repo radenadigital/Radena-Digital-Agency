@@ -13,8 +13,22 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Database, Download, FileText, Package, ShoppingBag, TrendingUp, Users } from 'lucide-react';
-import type { AdminTab, AnalyticsSummary, Article, Order, Product, UserProfile } from '../../types/cms';
+import {
+  Clock,
+  Database,
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Inbox,
+  MessageCircle,
+  Package,
+  Plus,
+  ShoppingBag,
+  Tag,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import type { AdminTab, AnalyticsSummary, Article, Inquiry, Order, Product, UserProfile } from '../../types/cms';
 import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS, formatCompactIDR, formatIDR } from '../../lib/formatters';
 
 interface AdminOverviewProps {
@@ -24,6 +38,7 @@ interface AdminOverviewProps {
   products: Product[];
   articles: Article[];
   users: UserProfile[];
+  inquiries?: Inquiry[];
   isAdmin: boolean;
   onExportCsv: () => Promise<void>;
   onSeedDemoData: () => Promise<void>;
@@ -40,6 +55,7 @@ export function AdminOverview({
   products,
   articles,
   users,
+  inquiries = [],
   isAdmin,
   onExportCsv,
   onSeedDemoData,
@@ -65,6 +81,11 @@ export function AdminOverview({
 
   const publishedProducts = products.filter((p) => p.status === 'published').length;
   const publishedArticles = articles.filter((a) => a.status === 'published').length;
+  const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
+  const pendingWithProofCount = orders.filter(
+    (o) => o.status === 'pending' && Boolean(o.paymentNote || o.hasPaymentProof)
+  ).length;
+  const newInquiriesCount = inquiries.filter((i) => i.status === 'new').length;
 
   return (
     <div className="space-y-6">
@@ -97,6 +118,86 @@ export function AdminOverview({
           >
             <Download className="w-3.5 h-3.5" />
             {exporting ? 'Menyiapkan...' : 'Ekspor CSV'}
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Action Strip */}
+      <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F2242] mr-1">
+            Aksi Cepat:
+          </span>
+
+          <button
+            type="button"
+            onClick={() => onChangeTab('wa-followup')}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              pendingOrdersCount > 0
+                ? 'bg-[#FEFCE8] border-[#FDE047] text-[#A16207] hover:bg-[#FEF08A]'
+                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:border-[#2563EB]'
+            }`}
+          >
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>Follow-up WA</span>
+            <span className="font-mono font-bold tabular-nums px-1.5 py-0.5 bg-white/80 text-[11px]">
+              {pendingOrdersCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeTab('orders')}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              pendingWithProofCount > 0
+                ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] hover:bg-[#DBEAFE]'
+                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:border-[#2563EB]'
+            }`}
+          >
+            {pendingWithProofCount > 0 ? (
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Bukti Bayar</span>
+            <span className="font-mono font-bold tabular-nums px-1.5 py-0.5 bg-white/80 text-[11px]">
+              {pendingWithProofCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeTab('inquiries')}
+            className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              newInquiriesCount > 0
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C] hover:bg-[#FEE2E2]'
+                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:border-[#2563EB]'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5 shrink-0" />
+            <span>Pesan Baru</span>
+            <span className="font-mono font-bold tabular-nums px-1.5 py-0.5 bg-white/80 text-[11px]">
+              {newInquiriesCount}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onChangeTab('products')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Kelola Produk
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab('settings')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:border-[#B91C1C] hover:text-[#B91C1C] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Tag className="w-3.5 h-3.5" />
+            Banner Promo
           </button>
         </div>
       </div>
