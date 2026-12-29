@@ -16,6 +16,7 @@
         "imageUrl": { "type": "string", "maxLength": 500 },
         "featured": { "type": "boolean" },
         "hasAccessLink": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
         "status": { "type": "string", "enum": ["published", "draft"] },
         "authorId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -297,6 +298,19 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["index", "totalChunks", "totalItems", "subCategoriesJson", "payloadJson", "authorId", "createdAt", "updatedAt"]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Gambar produk digital terkompresi yang diunggah Admin/Editor melalui CMS Produk (terpisah dari dokumen produk utama agar listing tetap ringan).",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 40, "maxLength": 350000, "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "fileName", "mimeType", "dataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -367,6 +381,10 @@
     "/asetDigitalPlusCatalog/{chunkId}": {
       "schema": { "$ref": "#/entities/AsetDigitalPlusCatalogChunk" },
       "description": "Potongan katalog utama Aset Digital Plus yang disinkronkan Admin untuk akses aman dari hosting statis (khusus Admin atau pembeli terverifikasi)."
+    },
+    "/productImages/{productId}": {
+      "schema": { "$ref": "#/entities/ProductImage" },
+      "description": "Gambar produk digital hasil upload Admin/Editor (dipisahkan agar dokumen produk utama tetap ringkas dan cepat dimuat)."
     }
   }
 }

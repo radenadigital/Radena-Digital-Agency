@@ -35,7 +35,19 @@ import {
   PREVIEW_ARTICLES,
   PREVIEW_PRODUCTS,
 } from './lib/seedData';
-import { extractErrorMessage, formatDateID, normalizeWhatsAppNumber, slugifyClient } from './lib/formatters';
+import {
+  extractErrorMessage,
+  formatDateID,
+  normalizeWhatsAppNumber,
+  slugifyClient,
+  sortProductsByOrder,
+} from './lib/formatters';
+import {
+  cacheProductImage,
+  isProductImageRef,
+  makeProductImageRef,
+  removeCachedProductImage,
+} from './lib/productImage';
 import type {
   AdminTab,
   AnalyticsSummary,
@@ -180,7 +192,11 @@ export function RadenaApp() {
       const prodSnap = await getDocs(
         query(collection(db, 'products'), where('status', '==', 'published'), limit(50))
       );
-      setPublicProducts(prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+      setPublicProducts(
+        sortProductsByOrder(
+          prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+        )
+      );
     } catch (err) {
       console.warn('Public products read skipped:', err);
     }
@@ -235,7 +251,11 @@ export function RadenaApp() {
       if (roleCanEdit) {
         try {
           const pSnap = await getDocs(query(collection(db, 'products'), limit(100)));
-          setAdminProducts(pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+          setAdminProducts(
+            sortProductsByOrder(
+              pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+            )
+          );
         } catch (err) {
           console.warn('Admin products load error:', err);
         }
@@ -744,12 +764,19 @@ export function RadenaApp() {
     }
   };
 
-  // Product CMS CRUD (+ protected productAccess document)
+  // Product CMS CRUD (+ protected productAccess & uploaded productImages document)
   const handleSaveProduct = async (data: ProductFormInput, existingId?: string) => {
     if (!user) return;
     const cleanAccessUrl = (data.accessUrl || '').trim();
     const cleanAccessNote = (data.accessNote || '').trim();
     const hasAccessLink = cleanAccessUrl.length > 0;
+    const targetId = existingId || makeDocId('prod');
+    const prevProduct = existingId ? adminProducts.find((p) => p.id === existingId) : undefined;
+    const hadUploadedImage = Boolean(prevProduct && isProductImageRef(prevProduct.imageUrl));
+    const uploadVersion = Date.now();
+    const finalImageUrl = data.imageUpload
+      ? makeProductImageRef(targetId, uploadVersion)
+      : data.imageUrl.trim();
 
     const payload = {
       title: data.title,
@@ -760,24 +787,46 @@ export function RadenaApp() {
       stock: Number(data.stock),
       shortDesc: data.shortDesc.trim(),
       description: data.description.trim(),
-      imageUrl: data.imageUrl.trim(),
+      imageUrl: finalImageUrl,
       featured: data.featured,
       hasAccessLink,
       status: data.status,
       updatedAt: serverTimestamp(),
     };
 
-    const targetId = existingId || makeDocId('prod');
-
     try {
       if (existingId) {
         await updateDoc(doc(db, 'products', targetId), payload);
       } else {
+        const nextSortOrder =
+          adminProducts.reduce((max, p, idx) => {
+            const val = typeof p.sortOrder === 'number' && Number.isFinite(p.sortOrder) ? p.sortOrder : idx;
+            return Math.max(max, val);
+          }, -1) + 1;
         await setDoc(doc(db, 'products', targetId), {
           ...payload,
+          sortOrder: nextSortOrder,
           authorId: user.uid,
           createdAt: serverTimestamp(),
         });
+      }
+
+      if (data.imageUpload) {
+        await setDoc(doc(db, 'productImages', targetId), {
+          productId: targetId,
+          fileName: data.imageUpload.fileName,
+          mimeType: data.imageUpload.mimeType,
+          dataUrl: data.imageUpload.dataUrl,
+          updatedAt: serverTimestamp(),
+        });
+        cacheProductImage(targetId, String(uploadVersion), data.imageUpload.dataUrl);
+      } else if (hadUploadedImage && !isProductImageRef(finalImageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'productImages', targetId));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(targetId);
       }
 
       if (hasAccessLink || cleanAccessNote) {
@@ -799,10 +848,19 @@ export function RadenaApp() {
 
   const handleDeleteProduct = async (id: string) => {
     if (!user) return;
+    const prevProduct = adminProducts.find((p) => p.id === id);
     try {
       await deleteDoc(doc(db, 'products', id));
       if (productAccessMap[id]) {
         await deleteDoc(doc(db, 'productAccess', id));
+      }
+      if (prevProduct && isProductImageRef(prevProduct.imageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'productImages', id));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(id);
       }
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
       notify('Produk berhasil dihapus.');
@@ -823,6 +881,49 @@ export function RadenaApp() {
       notify(`Status produk diubah ke ${nextStatus === 'published' ? 'Terbit' : 'Draf'}.`);
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleMoveProduct = async (productId: string, direction: 'up' | 'down') => {
+    if (!user || !canEditCms) return;
+    const previousAdmin = adminProducts;
+    const previousPublic = publicProducts;
+    const ordered = sortProductsByOrder(adminProducts);
+    const index = ordered.findIndex((p) => p.id === productId);
+    if (index === -1) return;
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (swapIndex < 0 || swapIndex >= ordered.length) return;
+
+    const nextOrdered = [...ordered];
+    [nextOrdered[index], nextOrdered[swapIndex]] = [nextOrdered[swapIndex], nextOrdered[index]];
+
+    const withOrders = nextOrdered.map((p, idx) => ({ ...p, sortOrder: idx }));
+    const changed = withOrders.filter((p, idx) => nextOrdered[idx].sortOrder !== idx);
+    if (changed.length === 0) return;
+
+    // Optimistic UI update so moving products feels instant
+    setAdminProducts(withOrders);
+    setPublicProducts(withOrders.filter((p) => p.status === 'published'));
+
+    try {
+      const batch = writeBatch(db);
+      for (const item of changed) {
+        batch.update(doc(db, 'products', item.id), {
+          sortOrder: item.sortOrder,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      notify(`Urutan "${nextOrdered[swapIndex].title}" berhasil diperbarui.`);
+    } catch (err) {
+      // Roll back optimistic state on error
+      setAdminProducts(previousAdmin);
+      setPublicProducts(previousPublic);
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, 'products');
+      } catch (wrappedErr) {
+        notify(extractErrorMessage(wrappedErr, 'Gagal mengubah urutan produk.'), 'error');
+      }
     }
   };
 
@@ -1941,6 +2042,7 @@ export function RadenaApp() {
           onSaveProduct={handleSaveProduct}
           onDeleteProduct={handleDeleteProduct}
           onToggleProductStatus={handleToggleProductStatus}
+          onMoveProduct={handleMoveProduct}
           onSaveCourse={handleSaveCourse}
           onDeleteCourse={handleDeleteCourse}
           onToggleCourseStatus={handleToggleCourseStatus}

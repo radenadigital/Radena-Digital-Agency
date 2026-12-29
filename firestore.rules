@@ -58,7 +58,8 @@ service cloud.firestore {
         url.size() == 0 ||
         url.matches('^https://.*') ||
         url.matches('^/src/assets/images/.*') ||
-        url.matches('^/assets/.*')
+        url.matches('^/assets/.*') ||
+        url.matches('^fsimg:[a-zA-Z0-9_\\-]+(\\?v=[0-9]+)?$')
       );
     }
 
@@ -93,7 +94,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'title', 'slug', 'category', 'price', 'comparePrice', 'stock',
           'shortDesc', 'description', 'imageUrl', 'featured', 'hasAccessLink',
-          'status', 'authorId', 'createdAt', 'updatedAt'
+          'sortOrder', 'status', 'authorId', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
         data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9-]+$') &&
@@ -106,6 +107,7 @@ service cloud.firestore {
         isSafeUrl(data.imageUrl) &&
         data.featured is bool &&
         (!('hasAccessLink' in data) || data.hasAccessLink is bool) &&
+        (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000)) &&
         data.status in ['published', 'draft'] &&
         data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -117,6 +119,21 @@ service cloud.firestore {
         data.keys().hasOnly(['accessUrl', 'accessNote', 'updatedAt']) &&
         isSafeAccessUrl(data.accessUrl) &&
         (!('accessNote' in data) || (data.accessNote is string && data.accessNote.size() <= 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductImage(data) {
+      return data.keys().hasAll(['productId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['productId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
+        (
+          (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,') ||
+          (data.mimeType == 'image/png' && data.dataUrl[0:22] == 'data:image/png;base64,') ||
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+        ) &&
         data.updatedAt is timestamp;
     }
 
@@ -456,7 +473,7 @@ service cloud.firestore {
         isEditorOrAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'slug', 'category', 'price', 'comparePrice', 'stock',
-          'shortDesc', 'description', 'imageUrl', 'featured', 'hasAccessLink', 'status', 'updatedAt'
+          'shortDesc', 'description', 'imageUrl', 'featured', 'hasAccessLink', 'sortOrder', 'status', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
     }
@@ -468,6 +485,24 @@ service cloud.firestore {
       allow create, update: if isSignedIn() && isVerified() && isValidId(productId) &&
         isValidProductAccess(incoming()) &&
         incoming().updatedAt == request.time &&
+        isEditorOrAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
+    }
+
+    match /productImages/{productId} {
+      // Uploaded product thumbnails: publicly readable only when parent product is published; Editor/Admin full access
+      allow get: if isValidId(productId) && (
+        isEditorOrAdmin() || (
+          exists(/databases/$(database)/documents/products/$(productId)) &&
+          get(/databases/$(database)/documents/products/$(productId)).data.status == 'published'
+        )
+      );
+      allow list: if false;
+      allow create, update: if isSignedIn() && isVerified() && isValidId(productId) &&
+        isValidProductImage(incoming()) &&
+        incoming().productId == productId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/products/$(productId)) &&
         isEditorOrAdmin();
       allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
     }

@@ -97,6 +97,7 @@ interface AdminDashboardProps {
   onSaveProduct: (data: ProductFormInput, existingId?: string) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
   onToggleProductStatus: (p: Product) => Promise<void>;
+  onMoveProduct: (productId: string, direction: 'up' | 'down') => Promise<void>;
   onSaveCourse: (data: CourseFormInput, existingId?: string) => Promise<void>;
   onDeleteCourse: (id: string) => Promise<void>;
   onToggleCourseStatus: (c: Course) => Promise<void>;
@@ -516,6 +517,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onSave={props.onSaveProduct}
               onDelete={props.onDeleteProduct}
               onToggleStatus={props.onToggleProductStatus}
+              onMoveProduct={props.onMoveProduct}
               onImportFlagshipCatalog={props.onImportFlagshipCatalog}
             />
           )}

@@ -24,6 +24,7 @@ export interface Product {
   imageUrl: string;
   featured: boolean;
   hasAccessLink?: boolean;
+  sortOrder?: number;
   status: PublishStatus;
   authorId: string;
   createdAt?: Timestamp | string | null;
@@ -35,6 +36,13 @@ export interface ProductAccess {
   accessUrl: string;
   accessNote?: string;
   updatedAt?: Timestamp | string | null;
+}
+
+export interface ProductImageUpload {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataUrl: string;
+  sizeBytes: number;
 }
 
 export interface Article {

@@ -52,12 +52,22 @@ export function slugifyClient(input: string): string {
     .slice(0, 120);
 }
 
+export function sortProductsByOrder<T extends { id: string; sortOrder?: number }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const oa = typeof a.sortOrder === 'number' && Number.isFinite(a.sortOrder) ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const ob = typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
   return (
     url.startsWith('/src/assets/images/') ||
     url.startsWith('/assets/') ||
-    url.startsWith('https://')
+    url.startsWith('https://') ||
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)
   );
 }
 

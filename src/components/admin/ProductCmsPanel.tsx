@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Download, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { Product, ProductAccess, PublishStatus } from '../../types/cms';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Download, Image as ImageIcon, Link2, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import type { Product, ProductAccess, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, PRODUCT_CATEGORY_SUGGESTIONS } from '../../lib/seedData';
-import { formatIDR, isSafeExternalHttpsUrl, slugifyClient } from '../../lib/formatters';
+import { formatIDR, isSafeExternalHttpsUrl, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
+import { formatFileSize } from '../../lib/paymentProof';
+import { compressProductImage, isProductImageRef } from '../../lib/productImage';
 import { SafeImage } from '../common/SafeImage';
 
 export interface ProductFormInput {
@@ -15,11 +17,14 @@ export interface ProductFormInput {
   shortDesc: string;
   description: string;
   imageUrl: string;
+  imageUpload?: ProductImageUpload | null;
   featured: boolean;
   status: PublishStatus;
   accessUrl: string;
   accessNote: string;
 }
+
+type ImageInputMode = 'upload' | 'url' | 'preset';
 
 interface ProductCmsPanelProps {
   products: Product[];
@@ -29,6 +34,7 @@ interface ProductCmsPanelProps {
   onSave: (data: ProductFormInput, existingId?: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onToggleStatus: (product: Product) => Promise<void>;
+  onMoveProduct: (productId: string, direction: 'up' | 'down') => Promise<void>;
   onImportFlagshipCatalog: () => Promise<void>;
 }
 
@@ -56,6 +62,7 @@ export function ProductCmsPanel({
   onSave,
   onDelete,
   onToggleStatus,
+  onMoveProduct,
   onImportFlagshipCatalog,
 }: ProductCmsPanelProps) {
   const [search, setSearch] = useState('');
@@ -65,8 +72,27 @@ export function ProductCmsPanel({
   const [form, setForm] = useState<ProductFormInput>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [imageMode, setImageMode] = useState<ImageInputMode>('preset');
+  const [imageUpload, setImageUpload] = useState<ProductImageUpload | null>(null);
+  const [compressingImage, setCompressingImage] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isFiltering = statusFilter !== 'all' || search.trim().length > 0;
+
+  const handleMove = async (productId: string, direction: 'up' | 'down') => {
+    if (reorderingId || isFiltering) return;
+    setReorderingId(productId);
+    try {
+      await onMoveProduct(productId, direction);
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -80,6 +106,9 @@ export function ProductCmsPanel({
   const openCreate = () => {
     setEditingId(undefined);
     setForm(EMPTY_FORM);
+    setImageMode('upload');
+    setImageUpload(null);
+    setImageError('');
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -102,8 +131,33 @@ export function ProductCmsPanel({
       accessUrl: access?.accessUrl || '',
       accessNote: access?.accessNote || '',
     });
+    setImageUpload(null);
+    setImageError('');
+    if (isProductImageRef(p.imageUrl)) {
+      setImageMode('upload');
+    } else if (IMAGE_PRESET_OPTIONS.some((o) => o.url === p.imageUrl)) {
+      setImageMode('preset');
+    } else {
+      setImageMode('url');
+    }
     setErrorMsg('');
     setModalOpen(true);
+  };
+
+  const handleImageFile = async (file?: File | null) => {
+    if (!file) return;
+    setImageError('');
+    setCompressingImage(true);
+    try {
+      const compressed = await compressProductImage(file);
+      setImageUpload(compressed);
+      setImageMode('upload');
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'Gagal memproses gambar.');
+    } finally {
+      setCompressingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const handleAutoSlug = async (title: string) => {
@@ -147,6 +201,11 @@ export function ProductCmsPanel({
       return;
     }
 
+    if (!imageUpload && form.imageUrl.trim() && !isProductImageRef(form.imageUrl) && !isSafeImageUrl(form.imageUrl.trim())) {
+      setErrorMsg('Link gambar tidak valid. Gunakan URL yang diawali https:// atau pilih Upload Gambar.');
+      return;
+    }
+
     setSaving(true);
     try {
       await onSave(
@@ -154,6 +213,8 @@ export function ProductCmsPanel({
           ...form,
           title: form.title.trim(),
           slug: finalSlug,
+          imageUrl: imageUpload ? form.imageUrl : form.imageUrl.trim(),
+          imageUpload,
           accessUrl: form.accessUrl.trim(),
           accessNote: form.accessNote.trim(),
         },
@@ -241,6 +302,13 @@ export function ProductCmsPanel({
         </div>
       </div>
 
+      {/* Hint when filtering */}
+      {canEdit && isFiltering && filtered.length > 0 && (
+        <p className="text-xs text-[#64748B]">
+          Menampilkan hasil filter/pencarian. Kembali ke tab <span className="font-semibold text-[#0F172A]">Semua</span> dan kosongkan pencarian untuk mengatur urutan produk.
+        </p>
+      )}
+
       {/* Table */}
       <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
         {filtered.length === 0 ? (
@@ -252,6 +320,7 @@ export function ProductCmsPanel({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[#D9E1EC] text-left text-xs font-medium text-[#64748B] bg-[#F6F8FB]">
+                {canEdit && <th className="py-3 px-3 text-center w-20">Urutan</th>}
                 <th className="py-3 px-4">Produk</th>
                 <th className="py-3 px-4">Kategori</th>
                 <th className="py-3 px-4 text-right">Harga</th>
@@ -261,8 +330,42 @@ export function ProductCmsPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F7]">
-              {filtered.map((p) => (
-                <tr key={p.id} className="hover:bg-[#F6F8FB]">
+              {filtered.map((p, idx) => {
+                const disableUp = idx === 0 || isFiltering || reorderingId !== null;
+                const disableDown = idx === filtered.length - 1 || isFiltering || reorderingId !== null;
+                return (
+                <tr key={p.id} className={`hover:bg-[#F6F8FB] ${reorderingId === p.id ? 'bg-[#EFF6FF]/60' : ''}`}>
+                  {canEdit && (
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <span className="font-mono text-[11px] tabular-nums text-[#64748B] w-5 text-right">
+                          {idx + 1}
+                        </span>
+                        <div className="flex flex-col">
+                          <button
+                            type="button"
+                            disabled={disableUp}
+                            onClick={() => void handleMove(p.id, 'up')}
+                            aria-label={`Geser ${p.title} ke atas`}
+                            title={isFiltering ? 'Kosongkan filter untuk mengatur urutan' : 'Geser ke atas'}
+                            className="p-0.5 text-[#334155] hover:text-[#1D4ED8] hover:bg-[#E2E8F0]/70 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-[#334155] disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disableDown}
+                            onClick={() => void handleMove(p.id, 'down')}
+                            aria-label={`Geser ${p.title} ke bawah`}
+                            title={isFiltering ? 'Kosongkan filter untuk mengatur urutan' : 'Geser ke bawah'}
+                            className="p-0.5 text-[#334155] hover:text-[#1D4ED8] hover:bg-[#E2E8F0]/70 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-[#334155] disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  )}
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-3 min-w-[220px]">
                       <div className="w-12 h-9 shrink-0 overflow-hidden bg-[#0F2242]">
@@ -354,7 +457,8 @@ export function ProductCmsPanel({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -482,29 +586,183 @@ export function ProductCmsPanel({
                   </select>
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Visual Produk</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
-                      onChange={(e) => {
-                        if (e.target.value) setForm((f) => ({ ...f, imageUrl: e.target.value }));
-                      }}
-                      className="px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    >
-                      <option value="">Pilih aset studio bawaan...</option>
-                      {IMAGE_PRESET_OPTIONS.map((opt) => (
-                        <option key={opt.url} value={opt.url}>{opt.label}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={form.imageUrl}
-                      onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                      placeholder="https://... atau aset lokal"
-                      className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    />
+                <div className="sm:col-span-2 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-[#334155]">Visual Produk</label>
+                    <div className="inline-flex items-center p-0.5 bg-[#EEF2F7] border border-[#D9E1EC] text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageMode('upload');
+                          setImageError('');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
+                          imageMode === 'upload' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <Upload className="w-3 h-3" />
+                        Upload
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageMode('url');
+                          setImageError('');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
+                          imageMode === 'url' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <Link2 className="w-3 h-3" />
+                        Link URL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageMode('preset');
+                          setImageError('');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
+                          imageMode === 'preset' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        Bawaan
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                    {/* Controls */}
+                    <div className="sm:col-span-8 space-y-2">
+                      {imageMode === 'upload' && (
+                        <div
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            setIsDraggingImage(true);
+                          }}
+                          onDragLeave={() => setIsDraggingImage(false)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setIsDraggingImage(false);
+                            const file = e.dataTransfer.files?.[0];
+                            void handleImageFile(file);
+                          }}
+                          className={`border border-dashed p-3.5 text-center transition-colors ${
+                            isDraggingImage
+                              ? 'border-[#2563EB] bg-[#EFF6FF]'
+                              : 'border-[#94A3B8] bg-white hover:border-[#2563EB]'
+                          }`}
+                        >
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => void handleImageFile(e.target.files?.[0])}
+                            className="hidden"
+                          />
+                          <Upload className="w-5 h-5 text-[#1D4ED8] mx-auto mb-1.5" />
+                          <p className="text-xs font-medium text-[#0F172A]">
+                            {compressingImage
+                              ? 'Mengompres gambar...'
+                              : imageUpload
+                                ? `${imageUpload.fileName} (${formatFileSize(imageUpload.sizeBytes)})`
+                                : isProductImageRef(form.imageUrl)
+                                  ? 'Gambar hasil upload aktif tersimpan'
+                                  : 'Tarik gambar ke sini atau pilih dari perangkat'}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] mt-0.5">
+                            JPG, PNG, atau WebP (otomatis dikompres agar ringan)
+                          </p>
+                          <div className="mt-2.5 flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              disabled={compressingImage}
+                              onClick={() => fileInputRef.current?.click()}
+                              className="px-3 py-1.5 text-[11px] font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] disabled:opacity-50 cursor-pointer"
+                            >
+                              {imageUpload || isProductImageRef(form.imageUrl) ? 'Ganti Gambar' : 'Pilih Gambar'}
+                            </button>
+                            {(imageUpload || isProductImageRef(form.imageUrl)) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setImageUpload(null);
+                                  if (isProductImageRef(form.imageUrl)) {
+                                    setForm((f) => ({ ...f, imageUrl: ASSET_IMAGES.uiSystem }));
+                                  }
+                                }}
+                                className="px-3 py-1.5 text-[11px] font-medium border border-[#CBD5E1] text-[#B91C1C] bg-white hover:bg-[#FEF2F2] cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {imageMode === 'url' && (
+                        <div className="space-y-1.5">
+                          <input
+                            type="text"
+                            inputMode="url"
+                            maxLength={500}
+                            value={isProductImageRef(form.imageUrl) ? '' : form.imageUrl}
+                            onChange={(e) => {
+                              setImageUpload(null);
+                              setForm((f) => ({ ...f, imageUrl: e.target.value }));
+                            }}
+                            placeholder="https://contoh.com/gambar-produk.jpg"
+                            className="w-full px-3.5 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                          />
+                          <p className="text-[11px] text-[#64748B]">
+                            Tempel link alamat gambar langsung (awalan <span className="font-mono">https://</span>).
+                          </p>
+                        </div>
+                      )}
+
+                      {imageMode === 'preset' && (
+                        <div className="space-y-1.5">
+                          <select
+                            value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                setImageUpload(null);
+                                setForm((f) => ({ ...f, imageUrl: e.target.value }));
+                              }
+                            }}
+                            className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                          >
+                            <option value="">Pilih aset studio bawaan...</option>
+                            {IMAGE_PRESET_OPTIONS.map((opt) => (
+                              <option key={opt.url} value={opt.url}>{opt.label}</option>
+                            ))}
+                          </select>
+                          <p className="text-[11px] text-[#64748B]">
+                            Gunakan visual bawaan Radena Digital jika belum menyiapkan gambar sendiri.
+                          </p>
+                        </div>
+                      )}
+
+                      {imageError && (
+                        <p className="text-[11px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-1.5">
+                          {imageError}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Live Preview */}
+                    <div className="sm:col-span-4 space-y-1">
+                      <div className="w-full aspect-[4/3] bg-[#0F2242] border border-[#D9E1EC] overflow-hidden">
+                        <SafeImage
+                          src={imageUpload?.dataUrl || form.imageUrl}
+                          alt={form.title || 'Pratinjau gambar produk'}
+                          fallbackTitle={form.title || 'Pratinjau'}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <p className="text-[10px] text-[#64748B] text-center">Pratinjau (4:3)</p>
+                    </div>
                   </div>
                 </div>
 

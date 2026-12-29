@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { isSafeImageUrl } from '../../lib/formatters';
+import { getCachedProductImage, isProductImageRef, resolveProductImage } from '../../lib/productImage';
 
 interface SafeImageProps {
   src?: string;
@@ -10,8 +11,39 @@ interface SafeImageProps {
 }
 
 export function SafeImage({ src, alt, className = 'w-full h-full object-cover', fallbackTitle }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
-  const valid = isSafeImageUrl(src) && !failed;
+  const isRef = isProductImageRef(src);
+  const [resolvedMap, setResolvedMap] = useState<Record<string, string | null>>({});
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  const cachedSync = isRef && src ? getCachedProductImage(src) : null;
+  const effectiveSrc = isRef
+    ? cachedSync ?? (src && src in resolvedMap ? resolvedMap[src] ?? undefined : undefined)
+    : src;
+  const isLoadingRef = isRef && !effectiveSrc && !(src && src in resolvedMap);
+
+  useEffect(() => {
+    if (!isRef || !src || cachedSync) return;
+    let active = true;
+    void resolveProductImage(src).then((dataUrl) => {
+      if (!active) return;
+      setResolvedMap((prev) => ({ ...prev, [src]: dataUrl }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [isRef, src, cachedSync]);
+
+  if (isLoadingRef) {
+    return (
+      <div
+        className={`bg-gradient-to-br from-[#0A1628] via-[#0F2242] to-[#1D4ED8]/60 animate-pulse ${className}`}
+        role="img"
+        aria-label={alt}
+      />
+    );
+  }
+
+  const valid = isSafeImageUrl(effectiveSrc) && failedSrc !== effectiveSrc;
 
   if (!valid) {
     return (
@@ -32,10 +64,10 @@ export function SafeImage({ src, alt, className = 'w-full h-full object-cover', 
 
   return (
     <img
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(effectiveSrc ?? null)}
       className={className}
     />
   );
