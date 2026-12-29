@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowRight,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -205,9 +206,52 @@ export function AsetDigitalPlusPanel({
   const [subCategory, setSubCategory] = useState<string>('Semua');
   const [sourceFilter, setSourceFilter] = useState<string>('Semua');
   const [originFilter, setOriginFilter] = useState<'all' | 'custom' | 'edited'>('all');
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const favStorageKey = `radena_fav_aset_${user.uid}`;
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(`radena_fav_aset_${user.uid}`);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw) as unknown;
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      if (!raw) {
+        setFavoriteIds(new Set());
+        return;
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      setFavoriteIds(new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []));
+    } catch {
+      setFavoriteIds(new Set());
+    }
+  }, [favStorageKey]);
+
+  const toggleFavorite = (id: string) => {
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem(favStorageKey, JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
 
   // CRUD Modal State (Admin only)
   const [modalOpen, setModalOpen] = useState(false);
@@ -503,25 +547,31 @@ export function AsetDigitalPlusPanel({
     }
   }, [sourceFilter, sourceOptions]);
 
+  const savedFavoriteCount = useMemo(
+    () => mergedItems.reduce((acc, it) => acc + (favoriteIds.has(it.id) ? 1 : 0), 0),
+    [favoriteIds, mergedItems]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedItems.filter((it) => {
       const matchSub = subCategory === 'Semua' || it.subCategory === subCategory;
       const matchSrc = sourceFilter === 'Semua' || it.source === sourceFilter;
       const matchOrigin = originFilter === 'all' || it.origin === originFilter;
+      const matchFav = !showFavoritesOnly || favoriteIds.has(it.id);
       const matchQ =
         !q ||
         it.title.toLowerCase().includes(q) ||
         it.description.toLowerCase().includes(q) ||
         it.subCategory.toLowerCase().includes(q) ||
         it.source.toLowerCase().includes(q);
-      return matchSub && matchSrc && matchOrigin && matchQ;
+      return matchSub && matchSrc && matchOrigin && matchFav && matchQ;
     });
-  }, [mergedItems, originFilter, search, sourceFilter, subCategory]);
+  }, [favoriteIds, mergedItems, originFilter, search, showFavoritesOnly, sourceFilter, subCategory]);
 
   useEffect(() => {
     setPage(1);
-  }, [originFilter, search, sourceFilter, subCategory]);
+  }, [originFilter, search, showFavoritesOnly, sourceFilter, subCategory]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = useMemo(() => {
@@ -896,10 +946,10 @@ export function AsetDigitalPlusPanel({
       )}
 
       {canAccessLinks && !serverDenied && (
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-white border border-[#D9E1EC] p-3.5 sm:p-5">
             <p className="text-[11px] sm:text-xs text-[#64748B]">Total Aset Digital</p>
-            <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
+            <p className="font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#0F2242] mt-1">
               {baseData ? mergedItems.length.toLocaleString('id-ID') : '—'}
             </p>
             {isAdmin && baseData && (customCount > 0 || editedCount > 0) && (
@@ -908,15 +958,15 @@ export function AsetDigitalPlusPanel({
               </p>
             )}
           </div>
-          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+          <div className="bg-white border border-[#D9E1EC] p-3.5 sm:p-5">
             <p className="text-[11px] sm:text-xs text-[#64748B]">Sub Kategori</p>
-            <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
+            <p className="font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
               {baseData ? allSubCategories.length : '—'}
             </p>
           </div>
-          <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
+          <div className="col-span-2 sm:col-span-1 bg-white border border-[#D9E1EC] p-3.5 sm:p-5">
             <p className="text-[11px] sm:text-xs text-[#64748B]">Status Akses</p>
-            <p className="text-sm sm:text-base font-semibold mt-2 inline-flex items-center gap-1.5 text-[#15803D]">
+            <p className="text-sm sm:text-base font-semibold mt-1.5 sm:mt-2 inline-flex items-center gap-1.5 text-[#15803D]">
               <Unlock className="w-4 h-4 shrink-0" />
               Terbuka
             </p>
@@ -990,6 +1040,20 @@ export function AsetDigitalPlusPanel({
                   <option value="edited">Diedit ({editedCount})</option>
                 </select>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowFavoritesOnly((prev) => !prev)}
+                aria-pressed={showFavoritesOnly}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  showFavoritesOnly
+                    ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                    : 'bg-white text-[#334155] border-[#CBD5E1] hover:border-[#2563EB]'
+                }`}
+              >
+                <Bookmark className={`w-3.5 h-3.5 ${showFavoritesOnly ? 'fill-[#FACC15] text-[#FACC15]' : ''}`} />
+                Favorit Saya ({savedFavoriteCount})
+              </button>
 
               <span className="text-xs text-[#64748B] ml-1">
                 <strong className="font-mono text-[#0F2242]">{filtered.length}</strong> item
@@ -1080,18 +1144,36 @@ export function AsetDigitalPlusPanel({
           </button>
         </div>
       ) : paginated.length === 0 ? (
-        <div className="bg-white border border-[#D9E1EC] py-16 px-6 text-center space-y-2">
-          <FolderArchive className="w-7 h-7 text-[#94A3B8] mx-auto" />
-          <p className="font-serif text-xl text-[#0F2242]">Aset tidak ditemukan</p>
-          <p className="text-sm text-[#64748B]">
-            Coba ubah sub kategori, filter sumber, atau kata kunci pencarian.
+        <div className="bg-white border border-[#D9E1EC] py-16 px-6 text-center space-y-3">
+          {showFavoritesOnly ? (
+            <Bookmark className="w-7 h-7 text-[#94A3B8] mx-auto" />
+          ) : (
+            <FolderArchive className="w-7 h-7 text-[#94A3B8] mx-auto" />
+          )}
+          <p className="font-serif text-xl text-[#0F2242]">
+            {showFavoritesOnly ? 'Belum ada aset favorit' : 'Aset tidak ditemukan'}
           </p>
+          <p className="text-sm text-[#64748B]">
+            {showFavoritesOnly
+              ? 'Klik ikon simpan (bookmark) pada kartu aset agar cepat ditemukan kembali di sini.'
+              : 'Coba ubah sub kategori, filter sumber, atau kata kunci pencarian.'}
+          </p>
+          {showFavoritesOnly && (
+            <button
+              type="button"
+              onClick={() => setShowFavoritesOnly(false)}
+              className="inline-flex items-center px-4 py-2 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+            >
+              Tampilkan Semua Aset
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {paginated.map((item) => {
               const copied = copiedId === item.id;
+              const isFav = favoriteIds.has(item.id);
               const isConfirmingDelete = confirmDeleteId === item.id;
               const isBusy = busyId === item.id;
 
@@ -1144,6 +1226,20 @@ export function AsetDigitalPlusPanel({
                             <Copy className="w-3.5 h-3.5" />
                           )}
                           {copied ? 'Tersalin' : 'Salin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(item.id)}
+                          aria-pressed={isFav}
+                          aria-label={isFav ? `Hapus ${item.title} dari favorit` : `Simpan ${item.title} ke favorit`}
+                          title={isFav ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                          className={`inline-flex items-center justify-center w-9 h-[34px] border transition-colors cursor-pointer shrink-0 ${
+                            isFav
+                              ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                              : 'bg-white border-[#CBD5E1] text-[#475569] hover:border-[#2563EB] hover:text-[#1D4ED8]'
+                          }`}
+                        >
+                          <Bookmark className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FACC15]' : ''}`} />
                         </button>
                       </div>
                     ) : (

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ListVideo, Pencil, PlayCircle, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
-import type { Course, CourseLevel, CoursePrivate, PublishStatus } from '../../types/cms';
+import type { Course, CourseLevel, CoursePrivate, ProductImageUpload, PublishStatus } from '../../types/cms';
 import {
   ASSET_IMAGES,
   COURSE_CATEGORY_SUGGESTIONS,
@@ -9,10 +9,13 @@ import {
 import {
   extractYouTubeVideoId,
   getYouTubeThumbnailUrl,
+  isSafeImageUrl,
   slugifyClient,
 } from '../../lib/formatters';
+import { isProductImageRef } from '../../lib/productImage';
 import { SafeImage } from '../common/SafeImage';
 import { CourseLessonsModal } from './CourseLessonsModal';
+import { VisualImageInput, type ImageInputMode } from './VisualImageInput';
 
 export interface CourseFormInput {
   title: string;
@@ -26,6 +29,7 @@ export interface CourseFormInput {
   shortDesc: string;
   description: string;
   imageUrl: string;
+  imageUpload?: ProductImageUpload | null;
   featured: boolean;
   status: PublishStatus;
 }
@@ -83,6 +87,8 @@ export function CourseCmsPanel({
   const [syncingAccess, setSyncingAccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [imageMode, setImageMode] = useState<ImageInputMode>('upload');
+  const [imageUpload, setImageUpload] = useState<ProductImageUpload | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -103,6 +109,8 @@ export function CourseCmsPanel({
   const openCreate = () => {
     setEditingId(undefined);
     setForm(EMPTY_FORM);
+    setImageMode('upload');
+    setImageUpload(null);
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -126,6 +134,14 @@ export function CourseCmsPanel({
       featured: c.featured,
       status: c.status,
     });
+    setImageUpload(null);
+    if (isProductImageRef(c.imageUrl)) {
+      setImageMode('upload');
+    } else if (IMAGE_PRESET_OPTIONS.some((o) => o.url === c.imageUrl)) {
+      setImageMode('preset');
+    } else {
+      setImageMode('url');
+    }
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -177,7 +193,14 @@ export function CourseCmsPanel({
       return;
     }
 
-    const finalImageUrl = form.imageUrl.trim() || youtubeThumb || ASSET_IMAGES.uiSystem;
+    if (!imageUpload && form.imageUrl.trim() && !isProductImageRef(form.imageUrl) && !isSafeImageUrl(form.imageUrl.trim())) {
+      setErrorMsg('Link gambar tidak valid. Gunakan URL yang diawali https:// atau pilih Upload Gambar.');
+      return;
+    }
+
+    const finalImageUrl = imageUpload
+      ? form.imageUrl
+      : form.imageUrl.trim() || youtubeThumb || ASSET_IMAGES.uiSystem;
 
     setSaving(true);
     try {
@@ -193,6 +216,7 @@ export function CourseCmsPanel({
           shortDesc: form.shortDesc.trim(),
           description: form.description.trim(),
           imageUrl: finalImageUrl,
+          imageUpload,
         },
         editingId
       );
@@ -506,11 +530,20 @@ export function CourseCmsPanel({
                   {youtubeThumb && (
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                       <div className="w-32 aspect-video bg-[#0F2242] overflow-hidden shrink-0 border border-[#CBD5E1]">
-                        <img src={youtubeThumb} alt="Pratinjau thumbnail YouTube" className="w-full h-full object-cover" />
+                        <img
+                          src={youtubeThumb}
+                          alt="Pratinjau thumbnail YouTube"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                       <button
                         type="button"
-                        onClick={() => setForm((f) => ({ ...f, imageUrl: youtubeThumb }))}
+                        onClick={() => {
+                          setImageUpload(null);
+                          setImageMode('url');
+                          setForm((f) => ({ ...f, imageUrl: youtubeThumb }));
+                        }}
                         className="px-3 py-1.5 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white transition-colors self-start cursor-pointer"
                       >
                         Pakai Thumbnail YouTube sebagai Sampul
@@ -630,35 +663,20 @@ export function CourseCmsPanel({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#334155] mb-1">
-                    Gambar Sampul Kelas
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
-                      onChange={(e) => {
-                        if (e.target.value) setForm((f) => ({ ...f, imageUrl: e.target.value }));
-                      }}
-                      className="px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    >
-                      <option value="">Pilih aset studio bawaan...</option>
-                      {IMAGE_PRESET_OPTIONS.map((opt) => (
-                        <option key={opt.url} value={opt.url}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={form.imageUrl}
-                      onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                      placeholder="https://... atau klik thumbnail YouTube di atas"
-                      className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    />
-                  </div>
-                </div>
+                <VisualImageInput
+                  label="Gambar Sampul Kelas"
+                  imageUrl={form.imageUrl}
+                  imageUpload={imageUpload}
+                  fallbackUrl={youtubeThumb || ASSET_IMAGES.uiSystem}
+                  previewTitle={form.title || 'Pratinjau Kelas'}
+                  previewAspectClass="aspect-video"
+                  previewLabel="Pratinjau (16:9)"
+                  urlPlaceholder="https://... atau klik thumbnail YouTube di atas"
+                  mode={imageMode}
+                  onModeChange={setImageMode}
+                  onImageUrlChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
+                  onImageUploadChange={setImageUpload}
+                />
 
                 <div className="sm:col-span-2">
                   <label htmlFor="course-short-desc" className="block text-xs font-medium text-[#334155] mb-1">

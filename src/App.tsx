@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -96,32 +96,130 @@ function makeOrderCode(): string {
   return `RDN-${yr}-${rand}`;
 }
 
-export function RadenaApp() {
-  const [currentView, setCurrentView] = useState<AppView>(() => {
-    if (typeof window === 'undefined') return 'home';
-    const path = window.location.pathname.replace(/\/+$/, '');
-    if (path === '/disclaimer') return 'disclaimer';
-    if (path === '/faq' || path === '/bantuan') return 'faq';
-    if (path === '/daftar' || path === '/daftar-gratis') return 'register';
-    if (path === '/portofolio' || path === '/portfolio') return 'portfolio';
-    if (path === '/kelas' || path === '/ecourse' || path === '/kursus') return 'courses';
-    if (path === '/pesanan' || path === '/orders') return 'admin';
-    if (
-      path === '/bank-hook' ||
-      path === '/pustaka-prompt' ||
-      path === '/direktori-ai' ||
-      path === '/tools-ai'
-    ) {
-      return 'tools';
+type PendingModalRoute = {
+  type: 'product' | 'article' | 'course';
+  slug: string;
+};
+
+interface ParsedRoute {
+  view: AppView;
+  adminTab: AdminTab | null;
+  pendingModal: PendingModalRoute | null;
+}
+
+const VIEW_TO_PATH: Record<AppView, string> = {
+  home: '/',
+  products: '/produk',
+  courses: '/kelas',
+  portfolio: '/portofolio',
+  tools: '/tools',
+  articles: '/artikel',
+  'my-orders': '/pesanan',
+  about: '/tentang',
+  register: '/daftar',
+  faq: '/faq',
+  disclaimer: '/disclaimer',
+  admin: '/dashboard',
+};
+
+const VIEW_TITLES: Record<AppView, string> = {
+  home: 'Radena Digital — Mesin Aset Digital & Edukasi UMKM',
+  products: 'Katalog Produk Digital — Radena Digital',
+  courses: 'Kelas & eCourse — Radena Digital',
+  portfolio: 'Portofolio Karya — Radena Digital',
+  tools: 'Tools & Pustaka Prompt AI — Radena Digital',
+  articles: 'Artikel & Panduan — Radena Digital',
+  'my-orders': 'Pesanan Saya — Radena Digital',
+  about: 'Tentang Kami — Radena Digital',
+  register: 'Daftar Gratis — Radena Digital',
+  faq: 'FAQ & Bantuan — Radena Digital',
+  disclaimer: 'Disclaimer — Radena Digital',
+  admin: 'Dashboard — Radena Digital',
+};
+
+function safeDecodeSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg).trim();
+  } catch {
+    return seg.trim();
+  }
+}
+
+function parseAppRoute(rawPathname: string): ParsedRoute {
+  const path = (rawPathname || '/').replace(/\/+$/, '') || '/';
+  if (path.startsWith('/produk/')) {
+    const slug = safeDecodeSegment(path.slice('/produk/'.length));
+    return {
+      view: 'products',
+      adminTab: null,
+      pendingModal: slug ? { type: 'product', slug } : null,
+    };
+  }
+  if (path.startsWith('/artikel/')) {
+    const slug = safeDecodeSegment(path.slice('/artikel/'.length));
+    return {
+      view: 'articles',
+      adminTab: null,
+      pendingModal: slug ? { type: 'article', slug } : null,
+    };
+  }
+  if (path.startsWith('/kelas/')) {
+    const slug = safeDecodeSegment(path.slice('/kelas/'.length));
+    return {
+      view: 'courses',
+      adminTab: null,
+      pendingModal: slug ? { type: 'course', slug } : null,
+    };
+  }
+  if (path === '/produk' || path === '/katalog') return { view: 'products', adminTab: null, pendingModal: null };
+  if (path === '/artikel' || path === '/blog') return { view: 'articles', adminTab: null, pendingModal: null };
+  if (path === '/disclaimer') return { view: 'disclaimer', adminTab: null, pendingModal: null };
+  if (path === '/tentang' || path === '/about') return { view: 'about', adminTab: null, pendingModal: null };
+  if (path === '/faq' || path === '/bantuan') return { view: 'faq', adminTab: null, pendingModal: null };
+  if (path === '/daftar' || path === '/daftar-gratis') return { view: 'register', adminTab: null, pendingModal: null };
+  if (path === '/portofolio' || path === '/portfolio') return { view: 'portfolio', adminTab: null, pendingModal: null };
+  if (path === '/kelas' || path === '/ecourse' || path === '/kursus') {
+    return { view: 'courses', adminTab: null, pendingModal: null };
+  }
+  if (path === '/pesanan' || path === '/orders') return { view: 'admin', adminTab: 'orders', pendingModal: null };
+  if (path === '/dashboard' || path === '/admin') return { view: 'admin', adminTab: null, pendingModal: null };
+  if (
+    path === '/tools' ||
+    path === '/bank-hook' ||
+    path === '/pustaka-prompt' ||
+    path === '/direktori-ai' ||
+    path === '/tools-ai'
+  ) {
+    return { view: 'tools', adminTab: null, pendingModal: null };
+  }
+  return { view: 'home', adminTab: null, pendingModal: null };
+}
+
+function pushAppUrl(path: string, replace = false): void {
+  if (typeof window === 'undefined') return;
+  const current = window.location.pathname || '/';
+  if (current === path) return;
+  try {
+    if (replace) {
+      window.history.replaceState({}, '', path);
+    } else {
+      window.history.pushState({}, '', path);
     }
-    return 'home';
-  });
-  const [requestedAdminTab, setRequestedAdminTab] = useState<AdminTab | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const path = window.location.pathname.replace(/\/+$/, '');
-    if (path === '/pesanan' || path === '/orders') return 'orders';
-    return null;
-  });
+  } catch {
+    // Ignore history restrictions in sandboxed environments
+  }
+}
+
+export function RadenaApp() {
+  const initialRoute = useMemo(
+    () => (typeof window === 'undefined' ? parseAppRoute('/') : parseAppRoute(window.location.pathname)),
+    []
+  );
+  const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
+  const [requestedAdminTab, setRequestedAdminTab] = useState<AdminTab | null>(initialRoute.adminTab);
+  const [pendingRoute, setPendingRoute] = useState<PendingModalRoute | null>(initialRoute.pendingModal);
+  const initialPublicLoadedRef = useRef(false);
+  const [publicLoaded, setPublicLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole>('member');
@@ -242,6 +340,11 @@ export function RadenaApp() {
       }
     } catch (err) {
       console.warn('Public settings read skipped:', err);
+    } finally {
+      if (!initialPublicLoadedRef.current) {
+        initialPublicLoadedRef.current = true;
+        setPublicLoaded(true);
+      }
     }
   }, []);
 
@@ -504,6 +607,155 @@ export function RadenaApp() {
   );
   const isPreviewData = publicProducts.length === 0 && publicArticles.length === 0;
 
+  // Navigation & shareable deep-link modal helpers
+  const navigateToView = useCallback((view: AppView, adminTabOverride?: AdminTab) => {
+    setSelectedProduct(null);
+    setSelectedCourse(null);
+    setSelectedArticle(null);
+    setPendingRoute(null);
+    if (view === 'my-orders') {
+      setRequestedAdminTab('orders');
+      setCurrentView('admin');
+      pushAppUrl('/pesanan');
+    } else {
+      if (adminTabOverride) {
+        setRequestedAdminTab(adminTabOverride);
+      }
+      setCurrentView(view);
+      pushAppUrl(view === 'admin' && adminTabOverride === 'orders' ? '/pesanan' : VIEW_TO_PATH[view]);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const openProductModal = useCallback((product: Product) => {
+    setSelectedCourse(null);
+    setSelectedArticle(null);
+    setPendingRoute(null);
+    setSelectedProduct(product);
+    const slug = (product.slug || product.id).trim();
+    pushAppUrl(`/produk/${encodeURIComponent(slug)}`);
+  }, []);
+
+  const closeProductModal = useCallback(() => {
+    setSelectedProduct(null);
+    setPendingRoute(null);
+    pushAppUrl(VIEW_TO_PATH[currentView] || '/', true);
+  }, [currentView]);
+
+  const openCourseModal = useCallback((course: Course) => {
+    setSelectedProduct(null);
+    setSelectedArticle(null);
+    setPendingRoute(null);
+    setSelectedCourse(course);
+    const slug = (course.slug || course.id).trim();
+    pushAppUrl(`/kelas/${encodeURIComponent(slug)}`);
+  }, []);
+
+  const closeCourseModal = useCallback(() => {
+    setSelectedCourse(null);
+    setPendingRoute(null);
+    pushAppUrl(VIEW_TO_PATH[currentView] || '/', true);
+  }, [currentView]);
+
+  const openArticleModal = useCallback((article: Article) => {
+    setSelectedProduct(null);
+    setSelectedCourse(null);
+    setPendingRoute(null);
+    setSelectedArticle(article);
+    const slug = (article.slug || article.id).trim();
+    pushAppUrl(`/artikel/${encodeURIComponent(slug)}`);
+  }, []);
+
+  const closeArticleModal = useCallback(() => {
+    setSelectedArticle(null);
+    setPendingRoute(null);
+    pushAppUrl(VIEW_TO_PATH[currentView] || '/', true);
+  }, [currentView]);
+
+  // Resolve deep-linked modal once public data has loaded
+  useEffect(() => {
+    if (!pendingRoute || !publicLoaded) return;
+    const targetSlug = pendingRoute.slug.toLowerCase();
+
+    if (pendingRoute.type === 'product') {
+      const found = displayProducts.find(
+        (p) => (p.slug || '').toLowerCase() === targetSlug || p.id.toLowerCase() === targetSlug
+      );
+      if (found) {
+        setSelectedProduct(found);
+      } else {
+        notify('Produk yang Anda cari tidak ditemukan atau sudah tidak tersedia.', 'error');
+        pushAppUrl('/produk', true);
+      }
+      setPendingRoute(null);
+      return;
+    }
+
+    if (pendingRoute.type === 'article') {
+      const found = displayArticles.find(
+        (a) => (a.slug || '').toLowerCase() === targetSlug || a.id.toLowerCase() === targetSlug
+      );
+      if (found) {
+        setSelectedArticle(found);
+      } else {
+        notify('Artikel yang Anda cari tidak ditemukan atau sudah dipindahkan.', 'error');
+        pushAppUrl('/artikel', true);
+      }
+      setPendingRoute(null);
+      return;
+    }
+
+    if (pendingRoute.type === 'course') {
+      const found = publicCourses.find(
+        (c) => (c.slug || '').toLowerCase() === targetSlug || c.id.toLowerCase() === targetSlug
+      );
+      if (found) {
+        setSelectedCourse(found);
+      } else {
+        notify('Kelas yang Anda cari tidak ditemukan atau belum diterbitkan.', 'error');
+        pushAppUrl('/kelas', true);
+      }
+      setPendingRoute(null);
+    }
+  }, [displayArticles, displayProducts, notify, pendingRoute, publicCourses, publicLoaded]);
+
+  // Browser back/forward button support
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const next = parseAppRoute(window.location.pathname);
+      setCurrentView(next.view);
+      setRequestedAdminTab(next.adminTab);
+      if (!next.pendingModal) {
+        setSelectedProduct(null);
+        setSelectedCourse(null);
+        setSelectedArticle(null);
+        setPendingRoute(null);
+      } else {
+        setSelectedProduct(null);
+        setSelectedCourse(null);
+        setSelectedArticle(null);
+        setPendingRoute(next.pendingModal);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Dynamic document title for better UX & link sharing
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (selectedProduct) {
+      document.title = `${selectedProduct.title} — Radena Digital`;
+    } else if (selectedCourse) {
+      document.title = `${selectedCourse.title} — Kelas Radena Digital`;
+    } else if (selectedArticle) {
+      document.title = `${selectedArticle.title} — Radena Digital`;
+    } else {
+      document.title = VIEW_TITLES[currentView] || VIEW_TITLES.home;
+    }
+  }, [currentView, selectedArticle, selectedCourse, selectedProduct]);
+
   // Auth actions
   const handleSignIn = async () => {
     try {
@@ -544,7 +796,7 @@ export function RadenaApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setCurrentView('home');
+    navigateToView('home');
     notify('Anda telah keluar dari Dashboard.');
   };
 
@@ -927,11 +1179,17 @@ export function RadenaApp() {
     }
   };
 
-  // Course / eCourse CMS CRUD (full single-video URL protected in /coursePrivate/{courseId})
+  // Course / eCourse CMS CRUD (full single-video URL protected in /coursePrivate/{courseId}, uploaded image in /courseImages/{courseId})
   const handleSaveCourse = async (data: CourseFormInput, existingId?: string) => {
     if (!user) return;
     const cleanVideoUrl = data.youtubeUrl.trim();
+    const targetId = existingId || makeDocId('crs');
     const existingCourse = existingId ? adminCourses.find((c) => c.id === existingId) : undefined;
+    const hadUploadedImage = Boolean(existingCourse && isProductImageRef(existingCourse.imageUrl));
+    const uploadVersion = Date.now();
+    const finalImageUrl = data.imageUpload
+      ? makeProductImageRef(targetId, uploadVersion, 'course')
+      : data.imageUrl.trim();
     const hasLessons = (existingCourse?.lessonCount ?? 0) > 0;
     const payload = {
       title: data.title.trim(),
@@ -947,14 +1205,13 @@ export function RadenaApp() {
         : { previewYoutubeUrl: data.allowPreview && cleanVideoUrl ? cleanVideoUrl : '' }),
       shortDesc: data.shortDesc.trim(),
       description: data.description.trim(),
-      imageUrl: data.imageUrl.trim(),
+      imageUrl: finalImageUrl,
       featured: data.featured,
       status: data.status,
       updatedAt: serverTimestamp(),
     };
 
     try {
-      const targetId = existingId || makeDocId('crs');
       if (existingId) {
         await updateDoc(doc(db, 'courses', existingId), payload);
         notify('Kelas berhasil diperbarui.');
@@ -969,13 +1226,31 @@ export function RadenaApp() {
         notify('Kelas baru berhasil dibuat. Klik tombol Materi untuk menambahkan daftar video.');
       }
 
+      if (data.imageUpload) {
+        await setDoc(doc(db, 'courseImages', targetId), {
+          courseId: targetId,
+          fileName: data.imageUpload.fileName,
+          mimeType: data.imageUpload.mimeType,
+          dataUrl: data.imageUpload.dataUrl,
+          updatedAt: serverTimestamp(),
+        });
+        cacheProductImage(targetId, String(uploadVersion), data.imageUpload.dataUrl, 'course');
+      } else if (hadUploadedImage && !isProductImageRef(finalImageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'courseImages', targetId));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(targetId, 'course');
+      }
+
       if (cleanVideoUrl) {
         await setDoc(doc(db, 'coursePrivate', targetId), {
           youtubeUrl: cleanVideoUrl.slice(0, 500),
           updatedAt: serverTimestamp(),
         });
       } else if (existingId && coursePrivateMap[existingId]) {
-        await deleteDoc(doc(db, 'coursePrivate', existingId));
+        await deleteDoc(doc(db, 'coursePrivate', targetId));
       }
 
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
@@ -991,6 +1266,7 @@ export function RadenaApp() {
 
   const handleDeleteCourse = async (id: string) => {
     if (!user) return;
+    const prevCourse = adminCourses.find((c) => c.id === id);
     try {
       const lessonSnap = await getDocs(query(collection(db, 'courses', id, 'lessons'), limit(200)));
       if (!lessonSnap.empty) {
@@ -1002,6 +1278,14 @@ export function RadenaApp() {
         // Private doc optional
       });
       await deleteDoc(doc(db, 'courses', id));
+      if (prevCourse && isProductImageRef(prevCourse.imageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'courseImages', id));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(id, 'course');
+      }
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
       notify('Kelas beserta seluruh materinya berhasil dihapus.');
     } catch (err) {
@@ -1024,16 +1308,23 @@ export function RadenaApp() {
     }
   };
 
-  // Article CMS CRUD
+  // Article CMS CRUD (uploaded cover image stored in /articleImages/{articleId})
   const handleSaveArticle = async (data: ArticleFormInput, existingId?: string) => {
     if (!user) return;
+    const targetId = existingId || makeDocId('art');
+    const prevArticle = existingId ? adminArticles.find((a) => a.id === existingId) : undefined;
+    const hadUploadedImage = Boolean(prevArticle && isProductImageRef(prevArticle.imageUrl));
+    const uploadVersion = Date.now();
+    const finalImageUrl = data.imageUpload
+      ? makeProductImageRef(targetId, uploadVersion, 'article')
+      : data.imageUrl.trim();
     const payload = {
       title: data.title,
       slug: slugifyClient(data.slug || data.title),
       category: data.category.trim(),
       excerpt: data.excerpt.trim(),
       content: data.content.trim(),
-      imageUrl: data.imageUrl.trim(),
+      imageUrl: finalImageUrl,
       authorName: data.authorName.trim(),
       readTimeMinutes: data.readTimeMinutes,
       featured: data.featured,
@@ -1046,14 +1337,32 @@ export function RadenaApp() {
         await updateDoc(doc(db, 'articles', existingId), payload);
         notify('Artikel berhasil diperbarui.');
       } else {
-        const id = makeDocId('art');
-        await setDoc(doc(db, 'articles', id), {
+        await setDoc(doc(db, 'articles', targetId), {
           ...payload,
           authorId: user.uid,
           createdAt: serverTimestamp(),
         });
         notify('Artikel baru berhasil diterbitkan ke CMS.');
       }
+
+      if (data.imageUpload) {
+        await setDoc(doc(db, 'articleImages', targetId), {
+          articleId: targetId,
+          fileName: data.imageUpload.fileName,
+          mimeType: data.imageUpload.mimeType,
+          dataUrl: data.imageUpload.dataUrl,
+          updatedAt: serverTimestamp(),
+        });
+        cacheProductImage(targetId, String(uploadVersion), data.imageUpload.dataUrl, 'article');
+      } else if (hadUploadedImage && !isProductImageRef(finalImageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'articleImages', targetId));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(targetId, 'article');
+      }
+
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
     } catch (err) {
       handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, 'articles');
@@ -1062,8 +1371,17 @@ export function RadenaApp() {
 
   const handleDeleteArticle = async (id: string) => {
     if (!user) return;
+    const prevArticle = adminArticles.find((a) => a.id === id);
     try {
       await deleteDoc(doc(db, 'articles', id));
+      if (prevArticle && isProductImageRef(prevArticle.imageUrl)) {
+        try {
+          await deleteDoc(doc(db, 'articleImages', id));
+        } catch {
+          // Ignore if already absent
+        }
+        removeCachedProductImage(id, 'article');
+      }
       await Promise.all([fetchPublicData(), fetchAdminData(user, isAdmin, canEditCms)]);
       notify('Artikel berhasil dihapus.');
     } catch (err) {
@@ -2017,7 +2335,7 @@ export function RadenaApp() {
           authReady={authReady}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
-          onBackToSite={() => setCurrentView('home')}
+          onBackToSite={() => navigateToView('home')}
           analytics={analytics}
           analyticsLoading={analyticsLoading}
           products={adminProducts}
@@ -2077,39 +2395,17 @@ export function RadenaApp() {
           onExportInquiriesCsv={handleExportInquiriesCsv}
           onCreateManualOrder={handleCreateManualOrder}
           onSaveSettings={handleSaveSettings}
-          onOpenCatalog={() => {
-            setCurrentView('products');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onOpenTools={() => {
-            setCurrentView('tools');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onSelectCourse={(c) => setSelectedCourse(c)}
-          onSelectProduct={(p) => setSelectedProduct(p)}
-          onNavigate={(view) => {
-            if (view === 'my-orders') {
-              setRequestedAdminTab('orders');
-              setCurrentView('admin');
-            } else {
-              setCurrentView(view);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }
-          }}
+          onOpenCatalog={() => navigateToView('products')}
+          onOpenTools={() => navigateToView('tools')}
+          onSelectCourse={openCourseModal}
+          onSelectProduct={openProductModal}
+          onNavigate={(view) => navigateToView(view)}
         />
       ) : (
         <>
           <Navbar
             currentView={currentView}
-            onNavigate={(view) => {
-              if (view === 'my-orders') {
-                setRequestedAdminTab('orders');
-                setCurrentView('admin');
-              } else {
-                setCurrentView(view);
-              }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={(view) => navigateToView(view)}
             isSignedIn={Boolean(user)}
           />
           <StorefrontView
@@ -2126,25 +2422,13 @@ export function RadenaApp() {
             pendingProductIds={pendingProductIds}
             cartCount={cartCount}
             isPreviewData={isPreviewData}
-            onNavigate={(view) => {
-              if (view === 'my-orders') {
-                setRequestedAdminTab('orders');
-                setCurrentView('admin');
-              } else {
-                setCurrentView(view);
-              }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onOpenProductAccess={() => {
-              setRequestedAdminTab('access');
-              setCurrentView('admin');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={(view) => navigateToView(view)}
+            onOpenProductAccess={() => navigateToView('admin', 'access')}
             onOpenCart={() => setCartOpen(true)}
-            onSelectProduct={(p) => setSelectedProduct(p)}
-            onSelectCourse={(c) => setSelectedCourse(c)}
+            onSelectProduct={openProductModal}
+            onSelectCourse={openCourseModal}
             onAddToCart={handleAddToCart}
-            onSelectArticle={(a) => setSelectedArticle(a)}
+            onSelectArticle={openArticleModal}
             onSignIn={handleSignIn}
             onSubmitInquiry={handleSubmitInquiry}
           />
@@ -2170,16 +2454,8 @@ export function RadenaApp() {
         onCheckout={handleCheckout}
         user={user}
         onSignIn={handleSignIn}
-        onViewMyOrders={() => {
-          setRequestedAdminTab('orders');
-          setCurrentView('admin');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onOpenProductAccess={() => {
-          setRequestedAdminTab('access');
-          setCurrentView('admin');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onViewMyOrders={() => navigateToView('admin', 'orders')}
+        onOpenProductAccess={() => navigateToView('admin', 'access')}
       />
 
       <ProductDetailModal
@@ -2190,20 +2466,10 @@ export function RadenaApp() {
             ? !ownedProductIds.has(selectedProduct.id) && pendingProductIds.has(selectedProduct.id)
             : false
         }
-        onClose={() => setSelectedProduct(null)}
+        onClose={closeProductModal}
         onAddToCart={handleAddToCart}
-        onOpenAccess={() => {
-          setSelectedProduct(null);
-          setRequestedAdminTab('access');
-          setCurrentView('admin');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onViewMyOrders={() => {
-          setSelectedProduct(null);
-          setRequestedAdminTab('orders');
-          setCurrentView('admin');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onOpenAccess={() => navigateToView('admin', 'access')}
+        onViewMyOrders={() => navigateToView('admin', 'orders')}
       />
 
       <CoursePlayerModal
@@ -2211,20 +2477,17 @@ export function RadenaApp() {
         relatedCourses={publicCourses.filter((c) => c.id !== selectedCourse?.id)}
         hasCourseAccess={hasCourseAccess}
         isSignedIn={Boolean(user)}
-        onClose={() => setSelectedCourse(null)}
-        onSelectCourse={(c) => setSelectedCourse(c)}
-        onGoToProducts={() => {
-          setCurrentView('products');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onClose={closeCourseModal}
+        onSelectCourse={openCourseModal}
+        onGoToProducts={() => navigateToView('products')}
         onSignIn={handleSignIn}
       />
 
       <ArticleReaderModal
         article={selectedArticle}
         related={displayArticles.filter((a) => a.id !== selectedArticle?.id)}
-        onClose={() => setSelectedArticle(null)}
-        onSelectArticle={(a) => setSelectedArticle(a)}
+        onClose={closeArticleModal}
+        onSelectArticle={openArticleModal}
       />
 
       {/* Quiet Toast Feedback */}

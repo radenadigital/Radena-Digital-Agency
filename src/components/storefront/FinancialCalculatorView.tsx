@@ -22,6 +22,7 @@ interface FinancialCalculatorViewProps {
   products: Product[];
   orders?: Order[];
   isSignedIn?: boolean;
+  userId?: string;
   isAdmin?: boolean;
   onSignIn?: () => Promise<void>;
   onSelectProduct: (product: Product) => void;
@@ -84,6 +85,7 @@ export function FinancialCalculatorView({
   products,
   orders = [],
   isSignedIn = false,
+  userId,
   isAdmin = false,
   onSignIn,
   onSelectProduct,
@@ -239,7 +241,7 @@ export function FinancialCalculatorView({
       </div>
 
       {/* Mode Switcher */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC] w-full sm:w-fit">
         <button
           type="button"
           onClick={() => setActiveTab('budget')}
@@ -307,6 +309,7 @@ export function FinancialCalculatorView({
           products={products}
           hasPremiumAccess={hasPremiumPromptAccess}
           isSignedIn={isSignedIn}
+          userId={userId}
           onSignIn={onSignIn || (async () => {})}
           onSelectProduct={onSelectProduct}
           onNavigate={onNavigate}

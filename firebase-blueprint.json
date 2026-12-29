@@ -311,6 +311,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productId", "fileName", "mimeType", "dataUrl", "updatedAt"]
+    },
+    "CourseImage": {
+      "title": "CourseImage",
+      "description": "Gambar sampul kelas/eCourse terkompresi yang diunggah Admin/Editor melalui CMS Kelas.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 40, "maxLength": 350000, "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "fileName", "mimeType", "dataUrl", "updatedAt"]
+    },
+    "ArticleImage": {
+      "title": "ArticleImage",
+      "description": "Gambar sampul artikel jurnal terkompresi yang diunggah Admin/Editor melalui CMS Artikel.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 40, "maxLength": 350000, "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["articleId", "fileName", "mimeType", "dataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -385,6 +411,14 @@
     "/productImages/{productId}": {
       "schema": { "$ref": "#/entities/ProductImage" },
       "description": "Gambar produk digital hasil upload Admin/Editor (dipisahkan agar dokumen produk utama tetap ringkas dan cepat dimuat)."
+    },
+    "/courseImages/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseImage" },
+      "description": "Gambar sampul kelas/eCourse hasil upload Admin/Editor."
+    },
+    "/articleImages/{articleId}": {
+      "schema": { "$ref": "#/entities/ArticleImage" },
+      "description": "Gambar sampul artikel jurnal hasil upload Admin/Editor."
     }
   }
 }

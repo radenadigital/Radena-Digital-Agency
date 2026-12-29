@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ArrowRight, CheckCircle2, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock } from 'lucide-react';
+import { ArrowRight, BookOpen, Briefcase, CheckCircle2, Clock, GraduationCap, Lock, Play, Search, ShoppingBag, Unlock, Wrench } from 'lucide-react';
 import type { AppView, Article, Course, Order, Product, SiteSettings } from '../../types/cms';
 import { ASSET_IMAGES } from '../../lib/seedData';
 import { formatDateID, formatIDR, getYouTubeThumbnailUrl } from '../../lib/formatters';
@@ -72,7 +72,7 @@ export function StorefrontView({
   isPreviewData,
 }: StorefrontViewProps) {
   const [productSearch, setProductSearch] = useState('');
-  const [productCategory, setProductCategory] = useState('Semua');
+  const [productFilter, setProductFilter] = useState<string>('all');
   const [courseSearch, setCourseSearch] = useState('');
   const [courseCategory, setCourseCategory] = useState('Semua');
   const [articleSearch, setArticleSearch] = useState('');
@@ -93,9 +93,49 @@ export function StorefrontView({
     [articles]
   );
 
-  const productCategories = useMemo(() => {
-    const cats = new Set(publishedProducts.map((p) => p.category));
-    return ['Semua', ...Array.from(cats)];
+  const matchesQuickProductFilter = (category: string, filterKey: string) => {
+    const c = category.toLowerCase();
+    if (filterKey === 'all') return true;
+    if (filterKey === 'ebook') return /e-?\s?book|buku|panduan/.test(c);
+    if (filterKey === 'ecourse') return /e-?\s?course|course|kelas|kursus|video/.test(c);
+    if (filterKey === 'tools-web') return /tool|web|app|utilit|software|saas|prompt/.test(c);
+    if (filterKey === 'jasa') return /jasa|layanan|service|konsultasi|agency|agensi/.test(c);
+    return category === filterKey;
+  };
+
+  const quickProductFilters = useMemo(() => {
+    const presets = [
+      { key: 'all', label: 'Semua', icon: null },
+      { key: 'ebook', label: 'E-Book', icon: BookOpen },
+      { key: 'ecourse', label: 'E-Course', icon: GraduationCap },
+      { key: 'tools-web', label: 'Tools Web', icon: Wrench },
+      { key: 'jasa', label: 'Jasa', icon: Briefcase },
+    ] as const;
+
+    const base = presets.map((p) => ({
+      ...p,
+      count: publishedProducts.filter((item) => matchesQuickProductFilter(item.category, p.key)).length,
+    }));
+
+    const extraCats = Array.from(
+      new Set(
+        publishedProducts
+          .map((item) => item.category)
+          .filter(
+            (cat) =>
+              !['ebook', 'ecourse', 'tools-web', 'jasa'].some((k) =>
+                matchesQuickProductFilter(cat, k)
+              )
+          )
+      )
+    ).map((cat) => ({
+      key: cat,
+      label: cat,
+      icon: null,
+      count: publishedProducts.filter((item) => item.category === cat).length,
+    }));
+
+    return [...base, ...extraCats];
   }, [publishedProducts]);
 
   const courseCategories = useMemo(() => {
@@ -111,7 +151,7 @@ export function StorefrontView({
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     return publishedProducts.filter((p) => {
-      const matchCat = productCategory === 'Semua' || p.category === productCategory;
+      const matchCat = matchesQuickProductFilter(p.category, productFilter);
       const matchQ =
         !q ||
         p.title.toLowerCase().includes(q) ||
@@ -119,7 +159,7 @@ export function StorefrontView({
         p.category.toLowerCase().includes(q);
       return matchCat && matchQ;
     });
-  }, [publishedProducts, productCategory, productSearch]);
+  }, [publishedProducts, productFilter, productSearch]);
 
   const filteredCourses = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
@@ -661,25 +701,43 @@ export function StorefrontView({
               </button>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
-                {productCategories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setProductCategory(cat)}
-                    className={`px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      productCategory === cat
-                        ? 'bg-[#0F2242] text-[#FACC15]'
-                        : 'text-[#334155] hover:text-[#0F172A]'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div
+                role="tablist"
+                aria-label="Filter kategori produk"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {quickProductFilters.map((f) => {
+                  const Icon = f.icon;
+                  const active = productFilter === f.key;
+                  return (
+                    <button
+                      key={f.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setProductFilter(f.key)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                          : 'bg-white text-[#334155] border-[#D9E1EC] hover:border-[#0F2242]/50 hover:text-[#0F172A]'
+                      }`}
+                    >
+                      {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{f.label}</span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          active ? 'text-[#FDE047]/80' : 'text-[#64748B]'
+                        }`}
+                      >
+                        ({f.count})
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="relative w-full sm:w-72">
+              <div className="relative w-full lg:w-72 shrink-0">
                 <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
@@ -692,9 +750,39 @@ export function StorefrontView({
             </div>
 
             {filteredProducts.length === 0 ? (
-              <div className="py-16 text-center bg-white border border-[#D9E1EC] space-y-2">
-                <p className="font-serif text-xl text-[#0F2242]">Produk tidak ditemukan</p>
-                <p className="text-sm text-[#64748B]">Coba gunakan kata kunci pencarian atau kategori lainnya.</p>
+              <div className="py-16 px-6 text-center bg-white border border-[#D9E1EC] space-y-4">
+                <div className="space-y-1.5">
+                  <p className="font-serif text-xl text-[#0F2242]">Produk tidak ditemukan</p>
+                  <p className="text-sm text-[#64748B]">
+                    {productFilter === 'ecourse' && publishedCourses.length > 0
+                      ? `Saat ini belum ada produk di kategori E-Course, tetapi tersedia ${publishedCourses.length} kelas video di halaman eCourse.`
+                      : 'Coba gunakan kata kunci pencarian atau pilih kategori lainnya.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {(productFilter !== 'all' || productSearch.trim().length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProductFilter('all');
+                        setProductSearch('');
+                      }}
+                      className="px-4 py-2 text-xs font-semibold border border-[#0F2242] text-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15] transition-colors cursor-pointer"
+                    >
+                      Tampilkan Semua Produk
+                    </button>
+                  )}
+                  {productFilter === 'ecourse' && publishedCourses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('courses')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors cursor-pointer"
+                    >
+                      Buka Halaman eCourse
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
@@ -832,6 +920,7 @@ export function StorefrontView({
             products={publishedProducts}
             orders={orders}
             isSignedIn={Boolean(user)}
+            userId={user?.uid}
             isAdmin={isAdmin}
             onSignIn={onSignIn}
             onSelectProduct={onSelectProduct}

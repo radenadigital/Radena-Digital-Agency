@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CheckCircle2, Clock, Minus, Plus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Clock, Minus, Plus, Share2, X } from 'lucide-react';
 import type { Product } from '../../types/cms';
 import { formatIDR } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
@@ -24,8 +24,31 @@ export function ProductDetailModal({
   onViewMyOrders,
 }: ProductDetailModalProps) {
   const [qty, setQty] = useState(1);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    setQty(1);
+    setCopiedLink(false);
+  }, [product?.id]);
 
   if (!product) return null;
+
+  const discountPct =
+    product.comparePrice && product.comparePrice > product.price
+      ? Math.round(((product.comparePrice - product.price) / product.comparePrice) * 100)
+      : 0;
+
+  const handleCopyLink = async () => {
+    try {
+      const slug = (product.slug || product.id).trim();
+      const shareUrl = `${window.location.origin}/produk/${encodeURIComponent(slug)}`;
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Clipboard optional
+    }
+  };
 
   return (
     <div
@@ -74,15 +97,41 @@ export function ProductDetailModal({
             <h2 className="font-serif text-3xl font-semibold text-[#0F172A] leading-tight">{product.title}</h2>
             <div className="triad-rule w-16" aria-hidden="true" />
 
-            <div className="flex items-baseline gap-3 pb-4 border-b border-[#D9E1EC]">
-              <span className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]">
-                {formatIDR(product.price)}
-              </span>
-              {product.comparePrice && product.comparePrice > product.price && (
-                <span className="font-mono text-sm tabular-nums text-[#64748B] line-through">
-                  {formatIDR(product.comparePrice)}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D9E1EC]">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]">
+                  {formatIDR(product.price)}
                 </span>
-              )}
+                {product.comparePrice && product.comparePrice > product.price && (
+                  <>
+                    <span className="font-mono text-sm tabular-nums text-[#64748B] line-through">
+                      {formatIDR(product.comparePrice)}
+                    </span>
+                    {discountPct >= 1 && (
+                      <span className="px-1.5 py-0.5 text-[11px] font-bold font-mono bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
+                        Hemat {discountPct}%
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                    <span className="text-[#15803D]">Link Tersalin</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Salin Link</span>
+                  </>
+                )}
+              </button>
             </div>
 
             {isOwned && (

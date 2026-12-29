@@ -639,6 +639,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 products={props.catalogProducts}
                 hasPremiumAccess={props.isAdmin || hasPaidOrder}
                 isSignedIn={Boolean(props.user)}
+                userId={props.user?.uid}
                 onSignIn={props.onSignIn}
                 onSelectProduct={props.onSelectProduct}
                 onNavigate={props.onNavigate}

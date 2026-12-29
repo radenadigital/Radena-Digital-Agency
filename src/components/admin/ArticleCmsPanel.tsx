@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { Article, PublishStatus } from '../../types/cms';
+import type { Article, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ARTICLE_CATEGORY_SUGGESTIONS, ASSET_IMAGES, IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
-import { formatDateID, slugifyClient } from '../../lib/formatters';
+import { formatDateID, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
+import { isProductImageRef } from '../../lib/productImage';
 import { ArticleBodyRenderer } from '../common/ArticleBodyRenderer';
 import { SafeImage } from '../common/SafeImage';
+import { VisualImageInput, type ImageInputMode } from './VisualImageInput';
 
 export interface ArticleFormInput {
   title: string;
@@ -13,6 +15,7 @@ export interface ArticleFormInput {
   excerpt: string;
   content: string;
   imageUrl: string;
+  imageUpload?: ProductImageUpload | null;
   authorName: string;
   readTimeMinutes: number;
   featured: boolean;
@@ -44,6 +47,8 @@ export function ArticleCmsPanel({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [imageMode, setImageMode] = useState<ImageInputMode>('upload');
+  const [imageUpload, setImageUpload] = useState<ProductImageUpload | null>(null);
 
   const emptyForm: ArticleFormInput = {
     title: '',
@@ -76,6 +81,8 @@ export function ArticleCmsPanel({
   const openCreate = () => {
     setEditingId(undefined);
     setForm(emptyForm);
+    setImageMode('upload');
+    setImageUpload(null);
     setEditorMode('write');
     setErrorMsg('');
     setModalOpen(true);
@@ -95,6 +102,14 @@ export function ArticleCmsPanel({
       featured: a.featured,
       status: a.status,
     });
+    setImageUpload(null);
+    if (isProductImageRef(a.imageUrl)) {
+      setImageMode('upload');
+    } else if (IMAGE_PRESET_OPTIONS.some((o) => o.url === a.imageUrl)) {
+      setImageMode('preset');
+    } else {
+      setImageMode('url');
+    }
     setEditorMode('write');
     setErrorMsg('');
     setModalOpen(true);
@@ -152,6 +167,11 @@ export function ArticleCmsPanel({
       return;
     }
 
+    if (!imageUpload && form.imageUrl.trim() && !isProductImageRef(form.imageUrl) && !isSafeImageUrl(form.imageUrl.trim())) {
+      setErrorMsg('Link gambar tidak valid. Gunakan URL yang diawali https:// atau pilih Upload Gambar.');
+      return;
+    }
+
     const words = form.content.trim().split(/\s+/).filter(Boolean).length;
     const readTimeMinutes = Math.max(1, Math.min(120, Math.ceil(words / 180)));
 
@@ -162,6 +182,8 @@ export function ArticleCmsPanel({
           ...form,
           title: form.title.trim(),
           slug: finalSlug,
+          imageUrl: imageUpload ? form.imageUrl : form.imageUrl.trim(),
+          imageUpload,
           readTimeMinutes,
         },
         editingId
@@ -430,31 +452,20 @@ export function ArticleCmsPanel({
                   </select>
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#334155] mb-1">Gambar Sampul</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
-                      onChange={(e) => {
-                        if (e.target.value) setForm((f) => ({ ...f, imageUrl: e.target.value }));
-                      }}
-                      className="px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    >
-                      <option value="">Pilih aset studio bawaan...</option>
-                      {IMAGE_PRESET_OPTIONS.map((opt) => (
-                        <option key={opt.url} value={opt.url}>{opt.label}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={form.imageUrl}
-                      onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                      placeholder="https://... atau aset lokal"
-                      className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                    />
-                  </div>
-                </div>
+                <VisualImageInput
+                  label="Gambar Sampul Artikel"
+                  imageUrl={form.imageUrl}
+                  imageUpload={imageUpload}
+                  fallbackUrl={ASSET_IMAGES.editorialDesk}
+                  previewTitle={form.title || 'Pratinjau Artikel'}
+                  previewAspectClass="aspect-[16/9]"
+                  previewLabel="Pratinjau (16:9)"
+                  urlPlaceholder="https://contoh.com/gambar-artikel.jpg"
+                  mode={imageMode}
+                  onModeChange={setImageMode}
+                  onImageUrlChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
+                  onImageUploadChange={setImageUpload}
+                />
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-[#334155] mb-1">Ringkasan (Excerpt)</label>

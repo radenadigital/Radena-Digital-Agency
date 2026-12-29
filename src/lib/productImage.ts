@@ -2,11 +2,18 @@ import { doc, getDoc } from 'firebase/firestore';
 import type { ProductImageUpload } from '../types/cms';
 import { db } from './firebase';
 
+export type MediaImageKind = 'product' | 'course' | 'article';
+
 const MAX_RAW_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_DATA_URL_LENGTH = 300_000; // safely below 350,000 Firestore rule limit
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const STORAGE_PREFIX = 'radena_pimg_';
-const REF_PREFIX = 'fsimg:';
+
+const KIND_CONFIG: Record<MediaImageKind, { refPrefix: string; collection: string; idField: string; storagePrefix: string }> = {
+  product: { refPrefix: 'fsimg:', collection: 'productImages', idField: 'productId', storagePrefix: STORAGE_PREFIX },
+  course: { refPrefix: 'fscimg:', collection: 'courseImages', idField: 'courseId', storagePrefix: 'radena_cimg_' },
+  article: { refPrefix: 'fsaimg:', collection: 'articleImages', idField: 'articleId', storagePrefix: 'radena_aimg_' },
+};
 
 const memoryCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string | null>>();
@@ -16,7 +23,7 @@ function sanitizeFileName(rawName: string): string {
     .trim()
     .replace(/[^a-zA-Z0-9._-\s]/g, '_')
     .replace(/\s+/g, ' ');
-  return (cleaned || 'gambar-produk.webp').slice(0, 120);
+  return (cleaned || 'gambar-radena.webp').slice(0, 120);
 }
 
 function estimateBase64Bytes(dataUrl: string): number {
@@ -101,16 +108,30 @@ export async function compressProductImage(file: File): Promise<ProductImageUplo
 }
 
 export function isProductImageRef(url?: string): boolean {
-  return Boolean(url && url.startsWith(REF_PREFIX));
+  if (!url) return false;
+  return url.startsWith('fsimg:') || url.startsWith('fscimg:') || url.startsWith('fsaimg:');
 }
 
-export function makeProductImageRef(productId: string, version: number = Date.now()): string {
-  return `${REF_PREFIX}${productId}?v=${version}`;
+export function makeProductImageRef(
+  id: string,
+  version: number = Date.now(),
+  kind: MediaImageKind = 'product'
+): string {
+  return `${KIND_CONFIG[kind].refPrefix}${id}?v=${version}`;
 }
 
-export function parseProductImageRef(url?: string): { productId: string; version: string } | null {
-  if (!url || !url.startsWith(REF_PREFIX)) return null;
-  const raw = url.slice(REF_PREFIX.length);
+export function parseProductImageRef(
+  url?: string
+): { kind: MediaImageKind; productId: string; version: string; collection: string; storagePrefix: string } | null {
+  if (!url) return null;
+  let kind: MediaImageKind | null = null;
+  if (url.startsWith('fsimg:')) kind = 'product';
+  else if (url.startsWith('fscimg:')) kind = 'course';
+  else if (url.startsWith('fsaimg:')) kind = 'article';
+  if (!kind) return null;
+
+  const cfg = KIND_CONFIG[kind];
+  const raw = url.slice(cfg.refPrefix.length);
   const qIdx = raw.indexOf('?');
   const productId = (qIdx >= 0 ? raw.slice(0, qIdx) : raw).trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return null;
@@ -119,27 +140,34 @@ export function parseProductImageRef(url?: string): { productId: string; version
     const params = new URLSearchParams(raw.slice(qIdx + 1));
     version = params.get('v') || '0';
   }
-  return { productId, version };
+  return { kind, productId, version, collection: cfg.collection, storagePrefix: cfg.storagePrefix };
 }
 
-export function cacheProductImage(productId: string, version: string, dataUrl: string): void {
-  const memKey = `${productId}?v=${version}`;
+export function cacheProductImage(
+  id: string,
+  version: string,
+  dataUrl: string,
+  kind: MediaImageKind = 'product'
+): void {
+  const cfg = KIND_CONFIG[kind];
+  const memKey = `${kind}:${id}?v=${version}`;
   memoryCache.set(memKey, dataUrl);
   try {
-    localStorage.setItem(`${STORAGE_PREFIX}${productId}`, JSON.stringify({ v: version, url: dataUrl }));
+    localStorage.setItem(`${cfg.storagePrefix}${id}`, JSON.stringify({ v: version, url: dataUrl }));
   } catch {
     // Ignore storage quota / private mode errors
   }
 }
 
-export function removeCachedProductImage(productId: string): void {
+export function removeCachedProductImage(id: string, kind: MediaImageKind = 'product'): void {
+  const cfg = KIND_CONFIG[kind];
   for (const key of Array.from(memoryCache.keys())) {
-    if (key.startsWith(`${productId}?`)) {
+    if (key.startsWith(`${kind}:${id}?`)) {
       memoryCache.delete(key);
     }
   }
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${productId}`);
+    localStorage.removeItem(`${cfg.storagePrefix}${id}`);
   } catch {
     // Ignore
   }
@@ -148,11 +176,11 @@ export function removeCachedProductImage(productId: string): void {
 export function getCachedProductImage(url?: string): string | null {
   const parsed = parseProductImageRef(url);
   if (!parsed) return null;
-  const memKey = `${parsed.productId}?v=${parsed.version}`;
+  const memKey = `${parsed.kind}:${parsed.productId}?v=${parsed.version}`;
   const memHit = memoryCache.get(memKey);
   if (memHit) return memHit;
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${parsed.productId}`);
+    const raw = localStorage.getItem(`${parsed.storagePrefix}${parsed.productId}`);
     if (raw) {
       const saved = JSON.parse(raw) as { v?: string; url?: string };
       if (saved.v === parsed.version && typeof saved.url === 'string' && saved.url.startsWith('data:image/')) {
@@ -173,17 +201,17 @@ export async function resolveProductImage(url?: string): Promise<string | null> 
   const cached = getCachedProductImage(url);
   if (cached) return cached;
 
-  const memKey = `${parsed.productId}?v=${parsed.version}`;
+  const memKey = `${parsed.kind}:${parsed.productId}?v=${parsed.version}`;
   const existingPromise = inFlight.get(memKey);
   if (existingPromise) return existingPromise;
 
   const task = (async () => {
     try {
-      const snap = await getDoc(doc(db, 'productImages', parsed.productId));
+      const snap = await getDoc(doc(db, parsed.collection, parsed.productId));
       if (!snap.exists()) return null;
       const data = snap.data() as { dataUrl?: unknown };
       if (typeof data.dataUrl === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(data.dataUrl)) {
-        cacheProductImage(parsed.productId, parsed.version, data.dataUrl);
+        cacheProductImage(parsed.productId, parsed.version, data.dataUrl, parsed.kind);
         return data.dataUrl;
       }
       return null;

@@ -1,4 +1,5 @@
-import { ArrowLeft, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, Share2, X } from 'lucide-react';
 import type { Article } from '../../types/cms';
 import { formatDateID } from '../../lib/formatters';
 import { ArticleBodyRenderer } from '../common/ArticleBodyRenderer';
@@ -12,7 +13,25 @@ interface ArticleReaderModalProps {
 }
 
 export function ArticleReaderModal({ article, related, onClose, onSelectArticle }: ArticleReaderModalProps) {
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    setCopiedLink(false);
+  }, [article?.id]);
+
   if (!article) return null;
+
+  const handleCopyLink = async () => {
+    try {
+      const slug = (article.slug || article.id).trim();
+      const shareUrl = `${window.location.origin}/artikel/${encodeURIComponent(slug)}`;
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Clipboard optional
+    }
+  };
 
   return (
     <div
@@ -23,23 +42,42 @@ export function ArticleReaderModal({ article, related, onClose, onSelectArticle 
     >
       <div className="relative bg-[#F6F8FB] w-full max-w-4xl h-full sm:h-auto sm:max-h-[92vh] overflow-y-auto border border-[#D9E1EC] shadow-2xl">
         <div className="triad-rule w-full sticky top-0 z-20" aria-hidden="true" />
-        <div className="sticky top-[3px] z-10 bg-[#F6F8FB]/95 backdrop-blur border-b border-[#D9E1EC] px-6 py-3.5 flex items-center justify-between">
+        <div className="sticky top-[3px] z-10 bg-[#F6F8FB]/95 backdrop-blur border-b border-[#D9E1EC] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onClose}
             className="inline-flex items-center gap-2 text-xs font-semibold text-[#1D4ED8] hover:text-[#B91C1C] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Kembali ke Jurnal
+            <span>Kembali ke Jurnal</span>
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup artikel"
-            className="w-8 h-8 flex items-center justify-center text-[#334155] hover:text-[#B91C1C] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                  <span className="text-[#15803D]">Tersalin</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Salin Link</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup artikel"
+              className="w-8 h-8 flex items-center justify-center text-[#334155] hover:text-[#B91C1C] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <article className="px-6 sm:px-12 py-8 sm:py-10 space-y-8">

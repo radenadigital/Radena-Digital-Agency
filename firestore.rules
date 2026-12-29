@@ -59,7 +59,7 @@ service cloud.firestore {
         url.matches('^https://.*') ||
         url.matches('^/src/assets/images/.*') ||
         url.matches('^/assets/.*') ||
-        url.matches('^fsimg:[a-zA-Z0-9_\\-]+(\\?v=[0-9]+)?$')
+        url.matches('^fs(c|a)?img:[a-zA-Z0-9_\\-]+(\\?v=[0-9]+)?$')
       );
     }
 
@@ -126,6 +126,36 @@ service cloud.firestore {
       return data.keys().hasAll(['productId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
         data.keys().hasOnly(['productId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
         data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
+        (
+          (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,') ||
+          (data.mimeType == 'image/png' && data.dataUrl[0:22] == 'data:image/png;base64,') ||
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+        ) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourseImage(data) {
+      return data.keys().hasAll(['courseId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['courseId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 128 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
+        (
+          (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,') ||
+          (data.mimeType == 'image/png' && data.dataUrl[0:22] == 'data:image/png;base64,') ||
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+        ) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidArticleImage(data) {
+      return data.keys().hasAll(['articleId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['articleId', 'fileName', 'mimeType', 'dataUrl', 'updatedAt']) &&
+        data.articleId is string && data.articleId.size() >= 1 && data.articleId.size() <= 128 &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
         data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
         data.dataUrl is string && data.dataUrl.size() >= 40 && data.dataUrl.size() <= 350000 &&
@@ -505,6 +535,42 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/products/$(productId)) &&
         isEditorOrAdmin();
       allow delete: if isSignedIn() && isVerified() && isValidId(productId) && isEditorOrAdmin();
+    }
+
+    match /courseImages/{courseId} {
+      // Uploaded course cover images: publicly readable only when parent course is published; Editor/Admin full access
+      allow get: if isValidId(courseId) && (
+        isEditorOrAdmin() || (
+          exists(/databases/$(database)/documents/courses/$(courseId)) &&
+          get(/databases/$(database)/documents/courses/$(courseId)).data.status == 'published'
+        )
+      );
+      allow list: if false;
+      allow create, update: if isSignedIn() && isVerified() && isValidId(courseId) &&
+        isValidCourseImage(incoming()) &&
+        incoming().courseId == courseId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/courses/$(courseId)) &&
+        isEditorOrAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(courseId) && isEditorOrAdmin();
+    }
+
+    match /articleImages/{articleId} {
+      // Uploaded article cover images: publicly readable only when parent article is published; Editor/Admin full access
+      allow get: if isValidId(articleId) && (
+        isEditorOrAdmin() || (
+          exists(/databases/$(database)/documents/articles/$(articleId)) &&
+          get(/databases/$(database)/documents/articles/$(articleId)).data.status == 'published'
+        )
+      );
+      allow list: if false;
+      allow create, update: if isSignedIn() && isVerified() && isValidId(articleId) &&
+        isValidArticleImage(incoming()) &&
+        incoming().articleId == articleId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/articles/$(articleId)) &&
+        isEditorOrAdmin();
+      allow delete: if isSignedIn() && isVerified() && isValidId(articleId) && isEditorOrAdmin();
     }
 
     match /articles/{articleId} {

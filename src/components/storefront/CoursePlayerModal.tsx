@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
   GraduationCap,
+  Link2,
   ListVideo,
   Lock,
   Play,
@@ -48,6 +50,7 @@ export function CoursePlayerModal({
   const [loadingLessons, setLoadingLessons] = useState(false);
   const [accessSyncPending, setAccessSyncPending] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     if (!course || !hasCourseAccess) {
@@ -131,7 +134,24 @@ export function CoursePlayerModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [course, onClose]);
 
+  useEffect(() => {
+    setLinkCopied(false);
+  }, [course?.id]);
+
   if (!course) return null;
+
+  const handleCopyCourseLink = async () => {
+    if (typeof window === 'undefined') return;
+    const slug = (course.slug || course.id).trim();
+    const url = `${window.location.origin}/kelas/${encodeURIComponent(slug)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2200);
+    } catch {
+      // Clipboard optional
+    }
+  };
 
   const hasPlaylist = hasCourseAccess && lessons.length > 0;
   const activeLesson = hasPlaylist
@@ -205,14 +225,25 @@ export function CoursePlayerModal({
               {course.title}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup pemutar kelas"
-            className="w-9 h-9 bg-[#163366] text-white hover:bg-[#B91C1C] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyCourseLink()}
+              aria-label="Salin link kelas"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold bg-[#163366] text-[#FACC15] hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {linkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{linkCopied ? 'Link Tersalin' : 'Salin Link'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup pemutar kelas"
+              className="w-9 h-9 bg-[#163366] text-white hover:bg-[#B91C1C] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Video Area + Optional Playlist Sidebar */}

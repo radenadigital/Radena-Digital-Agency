@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +28,7 @@ interface PromptLibrarySectionProps {
   products: Product[];
   hasPremiumAccess: boolean;
   isSignedIn: boolean;
+  userId?: string;
   onSignIn: () => Promise<void>;
   onSelectProduct: (product: Product) => void;
   onNavigate: (view: AppView) => void;
@@ -49,6 +51,7 @@ export function PromptLibrarySection({
   products,
   hasPremiumAccess,
   isSignedIn,
+  userId,
   onSignIn,
   onSelectProduct,
   onNavigate,
@@ -56,6 +59,47 @@ export function PromptLibrarySection({
   const [viewMode, setViewMode] = useState<'catalog' | 'builder'>('catalog');
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | 'free' | 'premium'>('all');
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+
+  const favStorageKey = `radena_fav_prompt_${userId || (isSignedIn ? 'member' : 'guest')}`;
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(`radena_fav_prompt_${userId || (isSignedIn ? 'member' : 'guest')}`);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw) as unknown;
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      if (!raw) {
+        setFavoriteIds(new Set());
+        return;
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      setFavoriteIds(new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []));
+    } catch {
+      setFavoriteIds(new Set());
+    }
+  }, [favStorageKey]);
+
+  const toggleFavorite = (key: string) => {
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        localStorage.setItem(favStorageKey, JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Interactive builder state (existing 8 templates)
   const [builderCategory, setBuilderCategory] = useState<'Semua' | PromptCategory>('Semua');
@@ -116,14 +160,15 @@ export function PromptLibrarySection({
     return PROMPT_LIBRARY.filter((item) => {
       const matchCat = builderCategory === 'Semua' || item.category === builderCategory;
       const matchTier = tierFilter === 'all' || item.tier === tierFilter;
+      const matchFav = !showFavoritesOnly || favoriteIds.has(`b:${item.id}`);
       const matchQ =
         !q ||
         item.title.toLowerCase().includes(q) ||
         item.summary.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q);
-      return matchCat && matchTier && matchQ;
+      return matchCat && matchTier && matchFav && matchQ;
     });
-  }, [builderCategory, search, tierFilter]);
+  }, [builderCategory, favoriteIds, search, showFavoritesOnly, tierFilter]);
 
   // Catalog filters
   const catalogCategories = useMemo(() => {
@@ -142,19 +187,27 @@ export function PromptLibrarySection({
     return catalogItems.filter((item) => {
       const matchCat = catalogCategory === 'Semua' || item.category === catalogCategory;
       const matchTier = tierFilter === 'all' || item.tier === tierFilter;
+      const matchFav = !showFavoritesOnly || favoriteIds.has(`c:${item.id}`);
       const matchQ =
         !q ||
         item.titleId.toLowerCase().includes(q) ||
         item.titleEn.toLowerCase().includes(q) ||
         item.summaryId.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q);
-      return matchCat && matchTier && matchQ;
+      return matchCat && matchTier && matchFav && matchQ;
     });
-  }, [catalogCategory, catalogItems, search, tierFilter]);
+  }, [catalogCategory, catalogItems, favoriteIds, search, showFavoritesOnly, tierFilter]);
+
+  const activeFavCount = useMemo(() => {
+    if (viewMode === 'catalog') {
+      return catalogItems.reduce((acc, it) => acc + (favoriteIds.has(`c:${it.id}`) ? 1 : 0), 0);
+    }
+    return PROMPT_LIBRARY.reduce((acc, it) => acc + (favoriteIds.has(`b:${it.id}`) ? 1 : 0), 0);
+  }, [catalogItems, favoriteIds, viewMode]);
 
   useEffect(() => {
     setPage(1);
-  }, [catalogCategory, search, tierFilter, viewMode]);
+  }, [catalogCategory, search, showFavoritesOnly, tierFilter, viewMode]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCatalog.length / CATALOG_PAGE_SIZE));
   const paginatedCatalog = useMemo(() => {
@@ -342,27 +395,42 @@ export function PromptLibrarySection({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="inline-flex items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start">
-            {(
-              [
-                { key: 'all', label: 'Semua' },
-                { key: 'free', label: 'Gratis' },
-                { key: 'premium', label: 'Premium' },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTierFilter(item.key)}
-                className={`px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  tierFilter === item.key
-                    ? 'bg-[#0F2242] text-[#FACC15]'
-                    : 'text-[#334155] hover:text-[#0F172A]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <div className="inline-flex items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+              {(
+                [
+                  { key: 'all', label: 'Semua' },
+                  { key: 'free', label: 'Gratis' },
+                  { key: 'premium', label: 'Premium' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setTierFilter(item.key)}
+                  className={`px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    tierFilter === item.key
+                      ? 'bg-[#0F2242] text-[#FACC15]'
+                      : 'text-[#334155] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFavoritesOnly((prev) => !prev)}
+              aria-pressed={showFavoritesOnly}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                showFavoritesOnly
+                  ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:border-[#2563EB]'
+              }`}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${showFavoritesOnly ? 'fill-[#FACC15] text-[#FACC15]' : ''}`} />
+              Favorit ({activeFavCount})
+            </button>
           </div>
 
           <div className="relative w-full sm:w-72">
@@ -403,15 +471,33 @@ export function PromptLibrarySection({
               </p>
             </div>
           ) : paginatedCatalog.length === 0 ? (
-            <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-2">
-              <p className="font-serif text-xl text-[#0F2242]">Prompt tidak ditemukan</p>
-              <p className="text-sm text-[#64748B]">Coba ubah kategori, filter akses, atau kata kunci pencarian.</p>
+            <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-3">
+              {showFavoritesOnly && <Bookmark className="w-6 h-6 text-[#94A3B8] mx-auto" />}
+              <p className="font-serif text-xl text-[#0F2242]">
+                {showFavoritesOnly ? 'Belum ada prompt favorit' : 'Prompt tidak ditemukan'}
+              </p>
+              <p className="text-sm text-[#64748B]">
+                {showFavoritesOnly
+                  ? 'Klik ikon simpan (bookmark) pada kartu prompt agar cepat dibuka kembali di sini.'
+                  : 'Coba ubah kategori, filter akses, atau kata kunci pencarian.'}
+              </p>
+              {showFavoritesOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowFavoritesOnly(false)}
+                  className="inline-flex items-center px-4 py-2 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+                >
+                  Tampilkan Semua Prompt
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {paginatedCatalog.map((item) => {
                   const unlocked = isUnlocked(item.tier);
+                  const favKey = `c:${item.id}`;
+                  const isFav = favoriteIds.has(favKey);
                   return (
                     <article
                       key={item.id}
@@ -444,7 +530,23 @@ export function PromptLibrarySection({
                       </div>
 
                       <div className="pt-3 border-t border-[#EEF2F7] flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono text-[#64748B]">ID · EN</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono text-[#64748B]">ID · EN</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleFavorite(favKey)}
+                            aria-pressed={isFav}
+                            aria-label={isFav ? `Hapus ${item.titleId} dari favorit` : `Simpan ${item.titleId} ke favorit`}
+                            title={isFav ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                            className={`inline-flex items-center justify-center w-8 h-8 border transition-colors cursor-pointer shrink-0 ${
+                              isFav
+                                ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                                : 'bg-white border-[#CBD5E1] text-[#475569] hover:border-[#2563EB] hover:text-[#1D4ED8]'
+                            }`}
+                          >
+                            <Bookmark className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FACC15]' : ''}`} />
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => openCatalogPrompt(item)}
@@ -511,14 +613,32 @@ export function PromptLibrarySection({
       {viewMode === 'builder' && (
         <>
           {filteredBuilder.length === 0 ? (
-            <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-2">
-              <p className="font-serif text-xl text-[#0F2242]">Prompt tidak ditemukan</p>
-              <p className="text-sm text-[#64748B]">Coba ubah kategori, filter akses, atau kata kunci pencarian.</p>
+            <div className="bg-white border border-[#D9E1EC] py-14 text-center px-6 space-y-3">
+              {showFavoritesOnly && <Bookmark className="w-6 h-6 text-[#94A3B8] mx-auto" />}
+              <p className="font-serif text-xl text-[#0F2242]">
+                {showFavoritesOnly ? 'Belum ada template builder favorit' : 'Prompt tidak ditemukan'}
+              </p>
+              <p className="text-sm text-[#64748B]">
+                {showFavoritesOnly
+                  ? 'Klik ikon simpan (bookmark) pada template builder agar cepat dibuka kembali di sini.'
+                  : 'Coba ubah kategori, filter akses, atau kata kunci pencarian.'}
+              </p>
+              {showFavoritesOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowFavoritesOnly(false)}
+                  className="inline-flex items-center px-4 py-2 text-xs font-semibold border border-[#1D4ED8] text-[#1D4ED8] bg-white hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+                >
+                  Tampilkan Semua Template
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {filteredBuilder.map((item) => {
                 const unlocked = isUnlocked(item.tier);
+                const favKey = `b:${item.id}`;
+                const isFav = favoriteIds.has(favKey);
                 return (
                   <article
                     key={item.id}
@@ -548,31 +668,47 @@ export function PromptLibrarySection({
                       <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{item.summary}</p>
                     </div>
 
-                    <div className="pt-4 border-t border-[#EEF2F7] flex items-center justify-between gap-3">
+                    <div className="pt-4 border-t border-[#EEF2F7] flex flex-wrap items-center justify-between gap-3">
                       <span className="text-[11px] font-mono text-[#64748B]">
                         {item.variables.length} variabel · {item.modelHint.split('·')[0].trim()}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => openBuilderPrompt(item)}
-                        className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          unlocked
-                            ? 'bg-[#0F2242] text-[#FACC15] hover:bg-[#163366]'
-                            : 'border border-[#A16207] text-[#A16207] bg-[#FEFCE8] hover:bg-[#FEF08A]'
-                        }`}
-                      >
-                        {unlocked ? (
-                          <>
-                            Gunakan &amp; Salin
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </>
-                        ) : (
-                          <>
-                            <Lock className="w-3.5 h-3.5" />
-                            Lihat Cara Buka
-                          </>
-                        )}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(favKey)}
+                          aria-pressed={isFav}
+                          aria-label={isFav ? `Hapus ${item.title} dari favorit` : `Simpan ${item.title} ke favorit`}
+                          title={isFav ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                          className={`inline-flex items-center justify-center w-9 h-9 border transition-colors cursor-pointer shrink-0 ${
+                            isFav
+                              ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                              : 'bg-white border-[#CBD5E1] text-[#475569] hover:border-[#2563EB] hover:text-[#1D4ED8]'
+                          }`}
+                        >
+                          <Bookmark className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FACC15]' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openBuilderPrompt(item)}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            unlocked
+                              ? 'bg-[#0F2242] text-[#FACC15] hover:bg-[#163366]'
+                              : 'border border-[#A16207] text-[#A16207] bg-[#FEFCE8] hover:bg-[#FEF08A]'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <>
+                              Gunakan &amp; Salin
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              Lihat Cara Buka
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -585,7 +721,7 @@ export function PromptLibrarySection({
       {/* Catalog Bilingual Prompt Modal */}
       {activeCatalogPrompt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={activeCatalogPrompt.titleId}
@@ -689,7 +825,7 @@ export function PromptLibrarySection({
       {/* Interactive Dynamic Prompt Builder Modal */}
       {activePrompt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={activePrompt.title}
@@ -804,7 +940,7 @@ export function PromptLibrarySection({
       {/* Locked Premium Modal */}
       {lockedMeta && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A1628]/75 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-[#0A1628]/75 backdrop-blur-[2px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={`Prompt Premium: ${lockedMeta.title}`}
