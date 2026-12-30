@@ -308,8 +308,7 @@ export function renderFollowUpTemplate(
 ): string {
   const greeting = options.greeting || 'plain';
   const deadlineText = (options.deadlineText || '').trim() || 'hari ini pukul 21.00 WIB';
-  const siteUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://mesindigital.web.id';
+  const siteUrl = 'https://mesindigital.web.id';
   const dashboardUrl = `${siteUrl}/dashboard`;
   const paymentText = formatPaymentInfoText(settings);
 
