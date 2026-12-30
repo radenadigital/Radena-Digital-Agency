@@ -1,10 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, ClipboardCheck, Code2, Copy, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Article, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ARTICLE_CATEGORY_SUGGESTIONS, ASSET_IMAGES, IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
 import { formatDateID, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
 import { isProductImageRef } from '../../lib/productImage';
-import { convertClipboardToMarkdown } from '../../lib/pasteToMarkdown';
+import {
+  convertClipboardToMarkdown,
+  convertHtmlCodeToMarkdown,
+  markdownToCleanHtml,
+} from '../../lib/pasteToMarkdown';
 import { ArticleBodyRenderer } from '../common/ArticleBodyRenderer';
 import { SafeImage } from '../common/SafeImage';
 import { VisualImageInput, type ImageInputMode } from './VisualImageInput';
@@ -43,7 +47,10 @@ export function ArticleCmsPanel({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | PublishStatus>('all');
   const [modalOpen, setModalOpen] = useState(false);
-  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write');
+  const [editorMode, setEditorMode] = useState<'write' | 'html' | 'preview'>('write');
+  const [htmlDraft, setHtmlDraft] = useState('');
+  const [htmlDirty, setHtmlDirty] = useState(false);
+  const [copiedHtml, setCopiedHtml] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -89,6 +96,9 @@ export function ArticleCmsPanel({
     setImageMode('upload');
     setImageUpload(null);
     setEditorMode('write');
+    setHtmlDraft('');
+    setHtmlDirty(false);
+    setPasteNotice('');
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -116,6 +126,9 @@ export function ArticleCmsPanel({
       setImageMode('url');
     }
     setEditorMode('write');
+    setHtmlDraft('');
+    setHtmlDirty(false);
+    setPasteNotice('');
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -226,9 +239,64 @@ export function ArticleCmsPanel({
     });
   };
 
+  const showPasteFeedback = (msg: string) => {
+    setPasteNotice(msg);
+    if (pasteTimerRef.current) window.clearTimeout(pasteTimerRef.current);
+    pasteTimerRef.current = window.setTimeout(() => setPasteNotice(''), 5500);
+  };
+
+  const switchEditorMode = (nextMode: 'write' | 'html' | 'preview') => {
+    if (nextMode === editorMode) return;
+    if (nextMode === 'html') {
+      // Populate HTML view from current Markdown when opening HTML tab freshly
+      if (!htmlDirty) {
+        setHtmlDraft(form.content.trim() ? markdownToCleanHtml(form.content) : '');
+      }
+      setEditorMode('html');
+      return;
+    }
+    // Switching away from HTML view with unsaved HTML edits -> sync into form.content safely
+    if (editorMode === 'html' && htmlDirty) {
+      const converted = convertHtmlCodeToMarkdown(htmlDraft).slice(0, 15000);
+      setForm((prev) => ({ ...prev, content: converted }));
+      setHtmlDirty(false);
+      if (converted) {
+        showPasteFeedback('Kode HTML berhasil diterapkan dengan format rapi.');
+      }
+    }
+    setEditorMode(nextMode);
+  };
+
+  const handleCopyHtml = async () => {
+    const code = editorMode === 'html' ? htmlDraft : markdownToCleanHtml(form.content);
+    if (!code.trim()) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedHtml(true);
+      window.setTimeout(() => setCopiedHtml(false), 2000);
+    } catch {
+      setErrorMsg('Gagal menyalin kode HTML.');
+    }
+  };
+
+  const handleApplyHtmlToWrite = () => {
+    const converted = convertHtmlCodeToMarkdown(htmlDraft).slice(0, 15000);
+    setForm((prev) => ({ ...prev, content: converted }));
+    setHtmlDirty(false);
+    setEditorMode('write');
+    if (converted) {
+      showPasteFeedback('Kode HTML berhasil dikonversi ke editor tulisan.');
+    }
+  };
+
+  const effectiveContent = htmlDirty ? convertHtmlCodeToMarkdown(htmlDraft).slice(0, 15000) : form.content;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    const finalContent = htmlDirty
+      ? convertHtmlCodeToMarkdown(htmlDraft).slice(0, 15000)
+      : form.content;
     const finalSlug = slugifyClient(form.slug || form.title);
     if (form.title.trim().length < 3) {
       setErrorMsg('Judul artikel minimal 3 karakter.');
@@ -238,7 +306,7 @@ export function ArticleCmsPanel({
       setErrorMsg('Ringkasan artikel minimal 10 karakter.');
       return;
     }
-    if (form.content.trim().length < 20) {
+    if (finalContent.trim().length < 20) {
       setErrorMsg('Isi artikel minimal 20 karakter.');
       return;
     }
@@ -248,7 +316,7 @@ export function ArticleCmsPanel({
       return;
     }
 
-    const words = form.content.trim().split(/\s+/).filter(Boolean).length;
+    const words = finalContent.trim().split(/\s+/).filter(Boolean).length;
     const readTimeMinutes = Math.max(1, Math.min(120, Math.ceil(words / 180)));
 
     setSaving(true);
@@ -256,6 +324,7 @@ export function ArticleCmsPanel({
       await onSave(
         {
           ...form,
+          content: finalContent,
           title: form.title.trim(),
           slug: finalSlug,
           imageUrl: imageUpload ? form.imageUrl : form.imageUrl.trim(),
@@ -565,27 +634,37 @@ export function ArticleCmsPanel({
                   />
                 </div>
 
-                {/* Rich Formatting Toolbar + Write/Preview Tabs */}
+                {/* Rich Formatting Toolbar + Write / HTML / Preview Tabs */}
                 <div className="sm:col-span-2 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-medium text-[#334155]">
-                      Isi Artikel · Estimasi {Math.max(1, Math.ceil(form.content.trim().split(/\s+/).filter(Boolean).length / 180))} menit baca
+                      Isi Artikel · Estimasi {Math.max(1, Math.ceil(effectiveContent.trim().split(/\s+/).filter(Boolean).length / 180))} menit baca
                     </label>
                     <div className="inline-flex border border-[#CBD5E1] bg-white">
                       <button
                         type="button"
-                        onClick={() => setEditorMode('write')}
+                        onClick={() => switchEditorMode('write')}
                         className={`px-3 py-1 text-xs font-semibold cursor-pointer ${
-                          editorMode === 'write' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                          editorMode === 'write' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
                         }`}
                       >
                         Tulis
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditorMode('preview')}
+                        onClick={() => switchEditorMode('html')}
+                        className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold cursor-pointer border-x border-[#CBD5E1] ${
+                          editorMode === 'html' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <Code2 className="w-3 h-3" />
+                        Tampilan HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchEditorMode('preview')}
                         className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold cursor-pointer ${
-                          editorMode === 'preview' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                          editorMode === 'preview' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
                         }`}
                       >
                         <Eye className="w-3 h-3" />
@@ -700,10 +779,59 @@ export function ArticleCmsPanel({
                         Tip: Copy-paste langsung dari Word / Google Docs / Notion / web — klik tab <strong>Pratinjau</strong> untuk melihat hasil akhirnya.
                       </p>
                     </>
+                  ) : editorMode === 'html' ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EEF2F7] border border-[#CBD5E1] px-3 py-2">
+                        <p className="text-[11px] text-[#334155]">
+                          Paste kode HTML artikel di sini (seperti mode <strong>Tampilan HTML</strong> Blogger/WordPress).
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyHtml()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#CBD5E1] text-[#0F2242] hover:border-[#1D4ED8] cursor-pointer"
+                          >
+                            {copiedHtml ? <Check className="w-3 h-3 text-[#15803D]" /> : <Copy className="w-3 h-3" />}
+                            {copiedHtml ? 'Tersalin!' : 'Salin HTML'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHtmlDraft('');
+                              setHtmlDirty(true);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-medium bg-white border border-[#CBD5E1] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                          >
+                            Bersihkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleApplyHtmlToWrite}
+                            className="px-2.5 py-1 text-[11px] font-bold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] cursor-pointer"
+                          >
+                            Terapkan ke Tulis
+                          </button>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={11}
+                        value={htmlDraft}
+                        onChange={(e) => {
+                          setHtmlDraft(e.target.value);
+                          setHtmlDirty(true);
+                        }}
+                        spellCheck={false}
+                        placeholder={'<h2>Judul Sub-bab</h2>\n<p>Tulis atau paste kode <strong>HTML artikel</strong> di sini...</p>\n<ul>\n  <li>Poin pertama</li>\n  <li>Poin kedua</li>\n</ul>'}
+                        className="w-full px-3.5 py-3 text-xs font-mono bg-[#0A1628] text-[#E2E8F0] border border-[#2563EB]/40 focus:border-[#FACC15] focus:outline-none leading-relaxed placeholder:text-[#64748B]"
+                      />
+                      <p className="text-[11px] text-[#64748B]">
+                        Aman dari skrip berbahaya — saat klik <strong>Pratinjau</strong> atau <strong>Terbitkan Artikel</strong>, tag seperti <code>&lt;h2&gt;</code>, <code>&lt;p&gt;</code>, <code>&lt;strong&gt;</code>, <code>&lt;em&gt;</code>, <code>&lt;ul&gt;</code>, <code>&lt;ol&gt;</code>, <code>&lt;blockquote&gt;</code>, <code>&lt;table&gt;</code>, dan <code>&lt;a&gt;</code> otomatis ditampilkan rapi.
+                      </p>
+                    </div>
                   ) : (
                     <div className="min-h-[240px] max-h-[380px] overflow-y-auto p-5 bg-white border border-[#CBD5E1]">
-                      {form.content.trim() ? (
-                        <ArticleBodyRenderer content={form.content} />
+                      {effectiveContent.trim() ? (
+                        <ArticleBodyRenderer content={effectiveContent} />
                       ) : (
                         <p className="text-xs text-[#64748B]">Belum ada isi artikel untuk dipratinjau.</p>
                       )}
