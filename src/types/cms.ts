@@ -290,4 +290,5 @@ export type AdminTab =
   | 'users'
   | 'settings'
   | 'backup'
-  | 'promo-studio';
+  | 'promo-studio'
+  | 'image-generator';

@@ -465,6 +465,15 @@ export function ArticleCmsPanel({
                   onModeChange={setImageMode}
                   onImageUrlChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
                   onImageUploadChange={setImageUpload}
+                  generatorContext={{
+                    kind: 'article',
+                    title: form.title,
+                    category: form.category,
+                    description: form.excerpt || form.content,
+                    metaText: `${form.authorName || defaultAuthorName} · ${Math.max(1, Math.ceil(form.content.trim().split(/\s+/).filter(Boolean).length / 180))} mnt baca`,
+                    defaultRatio: '16:9',
+                    backgroundImageUrl: !isProductImageRef(form.imageUrl) ? form.imageUrl : undefined,
+                  }}
                 />
 
                 <div className="sm:col-span-2">

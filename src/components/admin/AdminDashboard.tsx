@@ -23,6 +23,7 @@ import {
   Sparkles,
   Tag,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -62,6 +63,7 @@ import { OrdersPanel, SiteSettingsPanel } from './OrdersAndSettingsPanel';
 import { WhatsAppFollowUpPanel } from './WhatsAppFollowUpPanel';
 import { BackupExportPanel } from './BackupExportPanel';
 import { PromoStudioPanel } from './PromoStudioPanel';
+import { ImageGeneratorPanel } from './ImageGeneratorPanel';
 import { PromptLibrarySection } from '../storefront/PromptLibrarySection';
 import { BankHookSection } from '../storefront/BankHookSection';
 import { AiDirectorySection } from '../storefront/AiDirectorySection';
@@ -176,6 +178,7 @@ const ADMIN_SIDEBAR_SECTIONS: SidebarSection[] = [
       { tab: 'products', label: 'CMS Produk', icon: Package },
       { tab: 'courses', label: 'CMS Kelas', icon: PlayCircle },
       { tab: 'articles', label: 'CMS Artikel', icon: FileText },
+      { tab: 'image-generator', label: 'Generator Gambar', icon: Wand2 },
     ],
   },
   {
@@ -551,6 +554,21 @@ export function AdminDashboard(props: AdminDashboardProps) {
               onSave={props.onSaveArticle}
               onDelete={props.onDeleteArticle}
               onToggleStatus={props.onToggleArticleStatus}
+            />
+          )}
+
+          {activeTab === 'image-generator' && (
+            <ImageGeneratorPanel
+              products={props.products}
+              productAccessMap={props.productAccessMap}
+              courses={props.courses}
+              coursePrivateMap={props.coursePrivateMap}
+              articles={props.articles}
+              canEdit={props.canEditCms}
+              onSaveProduct={props.onSaveProduct}
+              onSaveCourse={props.onSaveCourse}
+              onSaveArticle={props.onSaveArticle}
+              onNotify={props.onNotify}
             />
           )}
 

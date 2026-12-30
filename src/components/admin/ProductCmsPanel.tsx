@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Image as ImageIcon, Link2, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Download, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Product, ProductAccess, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, PRODUCT_CATEGORY_SUGGESTIONS } from '../../lib/seedData';
 import { formatIDR, isSafeExternalHttpsUrl, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
-import { formatFileSize } from '../../lib/paymentProof';
-import { compressProductImage, isProductImageRef } from '../../lib/productImage';
+import { isProductImageRef } from '../../lib/productImage';
 import { SafeImage } from '../common/SafeImage';
+import { VisualImageInput, type ImageInputMode } from './VisualImageInput';
 
 export interface ProductFormInput {
   title: string;
@@ -23,8 +23,6 @@ export interface ProductFormInput {
   accessUrl: string;
   accessNote: string;
 }
-
-type ImageInputMode = 'upload' | 'url' | 'preset';
 
 interface ProductCmsPanelProps {
   products: Product[];
@@ -77,10 +75,6 @@ export function ProductCmsPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [imageMode, setImageMode] = useState<ImageInputMode>('preset');
   const [imageUpload, setImageUpload] = useState<ProductImageUpload | null>(null);
-  const [compressingImage, setCompressingImage] = useState(false);
-  const [imageError, setImageError] = useState('');
-  const [isDraggingImage, setIsDraggingImage] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isFiltering = statusFilter !== 'all' || search.trim().length > 0;
 
@@ -108,7 +102,6 @@ export function ProductCmsPanel({
     setForm(EMPTY_FORM);
     setImageMode('upload');
     setImageUpload(null);
-    setImageError('');
     setErrorMsg('');
     setModalOpen(true);
   };
@@ -132,7 +125,6 @@ export function ProductCmsPanel({
       accessNote: access?.accessNote || '',
     });
     setImageUpload(null);
-    setImageError('');
     if (isProductImageRef(p.imageUrl)) {
       setImageMode('upload');
     } else if (IMAGE_PRESET_OPTIONS.some((o) => o.url === p.imageUrl)) {
@@ -142,22 +134,6 @@ export function ProductCmsPanel({
     }
     setErrorMsg('');
     setModalOpen(true);
-  };
-
-  const handleImageFile = async (file?: File | null) => {
-    if (!file) return;
-    setImageError('');
-    setCompressingImage(true);
-    try {
-      const compressed = await compressProductImage(file);
-      setImageUpload(compressed);
-      setImageMode('upload');
-    } catch (err) {
-      setImageError(err instanceof Error ? err.message : 'Gagal memproses gambar.');
-    } finally {
-      setCompressingImage(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
   };
 
   const handleAutoSlug = async (title: string) => {
@@ -586,185 +562,34 @@ export function ProductCmsPanel({
                   </select>
                 </div>
 
-                <div className="sm:col-span-2 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-[#334155]">Visual Produk</label>
-                    <div className="inline-flex items-center p-0.5 bg-[#EEF2F7] border border-[#D9E1EC] text-[11px] font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageMode('upload');
-                          setImageError('');
-                        }}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
-                          imageMode === 'upload' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        <Upload className="w-3 h-3" />
-                        Upload
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageMode('url');
-                          setImageError('');
-                        }}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
-                          imageMode === 'url' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        <Link2 className="w-3 h-3" />
-                        Link URL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageMode('preset');
-                          setImageError('');
-                        }}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
-                          imageMode === 'preset' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        <ImageIcon className="w-3 h-3" />
-                        Bawaan
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-                    {/* Controls */}
-                    <div className="sm:col-span-8 space-y-2">
-                      {imageMode === 'upload' && (
-                        <div
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            setIsDraggingImage(true);
-                          }}
-                          onDragLeave={() => setIsDraggingImage(false)}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            setIsDraggingImage(false);
-                            const file = e.dataTransfer.files?.[0];
-                            void handleImageFile(file);
-                          }}
-                          className={`border border-dashed p-3.5 text-center transition-colors ${
-                            isDraggingImage
-                              ? 'border-[#2563EB] bg-[#EFF6FF]'
-                              : 'border-[#94A3B8] bg-white hover:border-[#2563EB]'
-                          }`}
-                        >
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            onChange={(e) => void handleImageFile(e.target.files?.[0])}
-                            className="hidden"
-                          />
-                          <Upload className="w-5 h-5 text-[#1D4ED8] mx-auto mb-1.5" />
-                          <p className="text-xs font-medium text-[#0F172A]">
-                            {compressingImage
-                              ? 'Mengompres gambar...'
-                              : imageUpload
-                                ? `${imageUpload.fileName} (${formatFileSize(imageUpload.sizeBytes)})`
-                                : isProductImageRef(form.imageUrl)
-                                  ? 'Gambar hasil upload aktif tersimpan'
-                                  : 'Tarik gambar ke sini atau pilih dari perangkat'}
-                          </p>
-                          <p className="text-[11px] text-[#64748B] mt-0.5">
-                            JPG, PNG, atau WebP (otomatis dikompres agar ringan)
-                          </p>
-                          <div className="mt-2.5 flex items-center justify-center gap-2">
-                            <button
-                              type="button"
-                              disabled={compressingImage}
-                              onClick={() => fileInputRef.current?.click()}
-                              className="px-3 py-1.5 text-[11px] font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] disabled:opacity-50 cursor-pointer"
-                            >
-                              {imageUpload || isProductImageRef(form.imageUrl) ? 'Ganti Gambar' : 'Pilih Gambar'}
-                            </button>
-                            {(imageUpload || isProductImageRef(form.imageUrl)) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setImageUpload(null);
-                                  if (isProductImageRef(form.imageUrl)) {
-                                    setForm((f) => ({ ...f, imageUrl: ASSET_IMAGES.uiSystem }));
-                                  }
-                                }}
-                                className="px-3 py-1.5 text-[11px] font-medium border border-[#CBD5E1] text-[#B91C1C] bg-white hover:bg-[#FEF2F2] cursor-pointer"
-                              >
-                                Hapus
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {imageMode === 'url' && (
-                        <div className="space-y-1.5">
-                          <input
-                            type="text"
-                            inputMode="url"
-                            maxLength={500}
-                            value={isProductImageRef(form.imageUrl) ? '' : form.imageUrl}
-                            onChange={(e) => {
-                              setImageUpload(null);
-                              setForm((f) => ({ ...f, imageUrl: e.target.value }));
-                            }}
-                            placeholder="https://contoh.com/gambar-produk.jpg"
-                            className="w-full px-3.5 py-2 text-xs bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                          />
-                          <p className="text-[11px] text-[#64748B]">
-                            Tempel link alamat gambar langsung (awalan <span className="font-mono">https://</span>).
-                          </p>
-                        </div>
-                      )}
-
-                      {imageMode === 'preset' && (
-                        <div className="space-y-1.5">
-                          <select
-                            value={IMAGE_PRESET_OPTIONS.some((o) => o.url === form.imageUrl) ? form.imageUrl : ''}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                setImageUpload(null);
-                                setForm((f) => ({ ...f, imageUrl: e.target.value }));
-                              }
-                            }}
-                            className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-                          >
-                            <option value="">Pilih aset studio bawaan...</option>
-                            {IMAGE_PRESET_OPTIONS.map((opt) => (
-                              <option key={opt.url} value={opt.url}>{opt.label}</option>
-                            ))}
-                          </select>
-                          <p className="text-[11px] text-[#64748B]">
-                            Gunakan visual bawaan Radena Digital jika belum menyiapkan gambar sendiri.
-                          </p>
-                        </div>
-                      )}
-
-                      {imageError && (
-                        <p className="text-[11px] text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-1.5">
-                          {imageError}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Live Preview */}
-                    <div className="sm:col-span-4 space-y-1">
-                      <div className="w-full aspect-[4/3] bg-[#0F2242] border border-[#D9E1EC] overflow-hidden">
-                        <SafeImage
-                          src={imageUpload?.dataUrl || form.imageUrl}
-                          alt={form.title || 'Pratinjau gambar produk'}
-                          fallbackTitle={form.title || 'Pratinjau'}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <p className="text-[10px] text-[#64748B] text-center">Pratinjau (4:3)</p>
-                    </div>
-                  </div>
-                </div>
+                <VisualImageInput
+                  label="Visual Produk"
+                  imageUrl={form.imageUrl}
+                  imageUpload={imageUpload}
+                  fallbackUrl={ASSET_IMAGES.uiSystem}
+                  previewTitle={form.title || 'Pratinjau gambar produk'}
+                  previewAspectClass="aspect-[4/3]"
+                  previewLabel="Pratinjau (4:3)"
+                  urlPlaceholder="https://contoh.com/gambar-produk.jpg"
+                  mode={imageMode}
+                  onModeChange={setImageMode}
+                  onImageUrlChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
+                  onImageUploadChange={setImageUpload}
+                  generatorContext={{
+                    kind: 'product',
+                    title: form.title,
+                    category: form.category,
+                    description: form.shortDesc || form.description,
+                    metaText: 'Akses Instan · Radena Digital',
+                    priceText: form.price > 0 ? formatIDR(form.price) : undefined,
+                    comparePriceText:
+                      form.comparePrice && form.comparePrice > form.price
+                        ? formatIDR(form.comparePrice)
+                        : undefined,
+                    defaultRatio: '4:3',
+                    backgroundImageUrl: !isProductImageRef(form.imageUrl) ? form.imageUrl : undefined,
+                  }}
+                />
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-[#334155] mb-1">Ringkasan Singkat</label>

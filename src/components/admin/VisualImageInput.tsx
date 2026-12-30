@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react';
-import { Image as ImageIcon, Link2, Upload } from 'lucide-react';
+import { Image as ImageIcon, Link2, Upload, Wand2 } from 'lucide-react';
 import type { ProductImageUpload } from '../../types/cms';
 import { IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
 import { formatFileSize } from '../../lib/paymentProof';
 import { compressProductImage, isProductImageRef } from '../../lib/productImage';
 import { SafeImage } from '../common/SafeImage';
+import {
+  ThumbnailGeneratorModal,
+  type ThumbnailGeneratorContext,
+} from './ThumbnailGeneratorModal';
 
 export type ImageInputMode = 'upload' | 'url' | 'preset';
 
@@ -21,6 +25,7 @@ interface VisualImageInputProps {
   onModeChange: (mode: ImageInputMode) => void;
   onImageUrlChange: (url: string) => void;
   onImageUploadChange: (upload: ProductImageUpload | null) => void;
+  generatorContext?: ThumbnailGeneratorContext;
 }
 
 export function VisualImageInput({
@@ -36,10 +41,12 @@ export function VisualImageInput({
   onModeChange,
   onImageUrlChange,
   onImageUploadChange,
+  generatorContext,
 }: VisualImageInputProps) {
   const [compressing, setCompressing] = useState(false);
   const [imageError, setImageError] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleFile = async (file?: File | null) => {
@@ -62,29 +69,44 @@ export function VisualImageInput({
     <div className="sm:col-span-2 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="block text-xs font-medium text-[#334155]">{label}</label>
-        <div className="inline-flex items-center p-0.5 bg-[#EEF2F7] border border-[#D9E1EC] text-[11px] font-semibold">
-          {(
-            [
-              { key: 'upload', label: 'Upload', icon: Upload },
-              { key: 'url', label: 'Link URL', icon: Link2 },
-              { key: 'preset', label: 'Bawaan', icon: ImageIcon },
-            ] as const
-          ).map(({ key, label: tabLabel, icon: Icon }) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {generatorContext && (
             <button
-              key={key}
               type="button"
               onClick={() => {
-                onModeChange(key);
                 setImageError('');
+                setGeneratorOpen(true);
               }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
-                mode === key ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
-              }`}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors cursor-pointer"
             >
-              <Icon className="w-3 h-3" />
-              {tabLabel}
+              <Wand2 className="w-3 h-3 text-[#FACC15]" />
+              Buat Otomatis
             </button>
-          ))}
+          )}
+          <div className="inline-flex items-center p-0.5 bg-[#EEF2F7] border border-[#D9E1EC] text-[11px] font-semibold">
+            {(
+              [
+                { key: 'upload', label: 'Upload', icon: Upload },
+                { key: 'url', label: 'Link URL', icon: Link2 },
+                { key: 'preset', label: 'Bawaan', icon: ImageIcon },
+              ] as const
+            ).map(({ key, label: tabLabel, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  onModeChange(key);
+                  setImageError('');
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer transition-colors ${
+                  mode === key ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                {tabLabel}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -219,6 +241,18 @@ export function VisualImageInput({
           <p className="text-[10px] text-[#64748B] text-center">{previewLabel}</p>
         </div>
       </div>
+
+      {generatorContext && (
+        <ThumbnailGeneratorModal
+          open={generatorOpen}
+          context={generatorContext}
+          onClose={() => setGeneratorOpen(false)}
+          onApply={(upload) => {
+            onImageUploadChange(upload);
+            onModeChange('upload');
+          }}
+        />
+      )}
     </div>
   );
 }

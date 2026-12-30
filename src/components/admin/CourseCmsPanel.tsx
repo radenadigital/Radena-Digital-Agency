@@ -676,6 +676,16 @@ export function CourseCmsPanel({
                   onModeChange={setImageMode}
                   onImageUrlChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
                   onImageUploadChange={setImageUpload}
+                  generatorContext={{
+                    kind: 'course',
+                    title: form.title,
+                    category: form.category,
+                    description: form.shortDesc || form.description,
+                    metaText: `${form.instructor || 'Radena Digital'} · Level ${form.level}`,
+                    defaultRatio: '16:9',
+                    backgroundImageUrl:
+                      youtubeThumb || (!isProductImageRef(form.imageUrl) ? form.imageUrl : undefined),
+                  }}
                 />
 
                 <div className="sm:col-span-2">
