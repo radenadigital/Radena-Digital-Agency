@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ClipboardCheck, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Article, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ARTICLE_CATEGORY_SUGGESTIONS, ASSET_IMAGES, IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
 import { formatDateID, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
 import { isProductImageRef } from '../../lib/productImage';
+import { convertClipboardToMarkdown } from '../../lib/pasteToMarkdown';
 import { ArticleBodyRenderer } from '../common/ArticleBodyRenderer';
 import { SafeImage } from '../common/SafeImage';
 import { VisualImageInput, type ImageInputMode } from './VisualImageInput';
@@ -49,6 +50,10 @@ export function ArticleCmsPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [imageMode, setImageMode] = useState<ImageInputMode>('upload');
   const [imageUpload, setImageUpload] = useState<ProductImageUpload | null>(null);
+  const [preservePasteFormat, setPreservePasteFormat] = useState(true);
+  const [pasteNotice, setPasteNotice] = useState('');
+  const contentRef = useRef<HTMLTextAreaElement | null>(null);
+  const pasteTimerRef = useRef<number | null>(null);
 
   const emptyForm: ArticleFormInput = {
     title: '',
@@ -143,11 +148,82 @@ export function ArticleCmsPanel({
   };
 
   const insertSnippet = (snippet: string) => {
-    setForm((prev) => ({
-      ...prev,
-      content: prev.content ? `${prev.content}\n\n${snippet}` : snippet,
-    }));
+    const el = contentRef.current;
+    if (!el) {
+      setForm((prev) => ({
+        ...prev,
+        content: prev.content ? `${prev.content}\n\n${snippet}` : snippet,
+      }));
+      setEditorMode('write');
+      return;
+    }
+    const start = el.selectionStart ?? form.content.length;
+    const end = el.selectionEnd ?? form.content.length;
+    const before = form.content.slice(0, start);
+    const after = form.content.slice(end);
+    const prefix = before && !before.endsWith('\n') ? '\n\n' : '';
+    const suffix = after && !after.startsWith('\n') ? '\n\n' : '';
+    const nextContent = `${before}${prefix}${snippet}${suffix}${after}`.slice(0, 15000);
+    setForm((prev) => ({ ...prev, content: nextContent }));
     setEditorMode('write');
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const pos = Math.min(nextContent.length, start + prefix.length + snippet.length);
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const wrapSelection = (beforeMark: string, afterMark: string, placeholder: string) => {
+    const el = contentRef.current;
+    if (!el) {
+      insertSnippet(`${beforeMark}${placeholder}${afterMark}`);
+      return;
+    }
+    const start = el.selectionStart ?? form.content.length;
+    const end = el.selectionEnd ?? form.content.length;
+    const selected = form.content.slice(start, end) || placeholder;
+    const replacement = `${beforeMark}${selected}${afterMark}`;
+    const nextContent = `${form.content.slice(0, start)}${replacement}${form.content.slice(end)}`.slice(0, 15000);
+    setForm((prev) => ({ ...prev, content: nextContent }));
+    setEditorMode('write');
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + beforeMark.length, start + beforeMark.length + selected.length);
+    });
+  };
+
+  const handleContentPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!preservePasteFormat) return;
+    const htmlData = e.clipboardData.getData('text/html');
+    const plainData = e.clipboardData.getData('text/plain');
+    if (!htmlData && !plainData) return;
+
+    const { markdown, hadRichFormat } = convertClipboardToMarkdown(htmlData, plainData);
+    if (!hadRichFormat || !markdown) return;
+
+    e.preventDefault();
+    const target = e.currentTarget;
+    const start = target.selectionStart ?? form.content.length;
+    const end = target.selectionEnd ?? form.content.length;
+    const before = form.content.slice(0, start);
+    const after = form.content.slice(end);
+    const nextContent = `${before}${markdown}${after}`.slice(0, 15000);
+    const truncated = before.length + markdown.length + after.length > 15000;
+
+    setForm((prev) => ({ ...prev, content: nextContent }));
+    setPasteNotice(
+      truncated
+        ? 'Format berhasil dipertahankan, tetapi teks dipotong di batas 15.000 karakter.'
+        : 'Format tulisan otomatis dipertahankan (paragraf, tebal, miring, daftar, dll). Cek tab Pratinjau!'
+    );
+    if (pasteTimerRef.current) window.clearTimeout(pasteTimerRef.current);
+    pasteTimerRef.current = window.setTimeout(() => setPasteNotice(''), 5500);
+
+    window.requestAnimationFrame(() => {
+      target.focus();
+      const cursor = Math.min(nextContent.length, start + markdown.length);
+      target.setSelectionRange(cursor, cursor);
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -520,48 +596,112 @@ export function ArticleCmsPanel({
 
                   {editorMode === 'write' ? (
                     <>
-                      <div className="flex flex-wrap items-center gap-1.5 pb-1">
-                        <button
-                          type="button"
-                          onClick={() => insertSnippet('## Judul Sub-bab Baru')}
-                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
-                        >
-                          Sub-bab
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => insertSnippet('- Poin penting pertama\n- Poin penting kedua')}
-                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
-                        >
-                          Daftar Poin
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => insertSnippet('> Kutipan utama dari artikel ini.')}
-                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
-                        >
-                          Kutipan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => insertSnippet('Paragraf dengan **penekanan teks** untuk memperjelas ide utama.')}
-                          className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
-                        >
-                          Tebal
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => insertSnippet('## Judul Sub-bab Baru')}
+                            className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                          >
+                            Sub-bab
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => wrapSelection('**', '**', 'teks tebal')}
+                            className="px-2.5 py-1 text-xs font-bold border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#0F172A] cursor-pointer"
+                            title="Tebal"
+                          >
+                            B
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => wrapSelection('*', '*', 'teks miring')}
+                            className="px-2.5 py-1 text-xs italic border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#0F172A] cursor-pointer"
+                            title="Miring"
+                          >
+                            I
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => wrapSelection('__', '__', 'teks bergaris bawah')}
+                            className="px-2.5 py-1 text-xs underline border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#0F172A] cursor-pointer"
+                            title="Garis bawah"
+                          >
+                            U
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => wrapSelection('~~', '~~', 'teks dicoret')}
+                            className="px-2.5 py-1 text-xs line-through border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#64748B] cursor-pointer"
+                            title="Coret"
+                          >
+                            S
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippet('- Poin penting pertama\n- Poin penting kedua')}
+                            className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                          >
+                            Bullet
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippet('1. Langkah pertama\n2. Langkah kedua')}
+                            className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                          >
+                            1. 2. 3.
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippet('> Kutipan utama dari artikel ini.')}
+                            className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#334155] cursor-pointer"
+                          >
+                            Kutipan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => wrapSelection('[', '](https://contoh.com)', 'teks tautan')}
+                            className="px-2.5 py-1 text-xs border border-[#CBD5E1] bg-white hover:bg-[#EEF2F7] text-[#1D4ED8] cursor-pointer"
+                          >
+                            Link
+                          </button>
+                        </div>
+
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[#334155] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={preservePasteFormat}
+                            onChange={(e) => setPreservePasteFormat(e.target.checked)}
+                            className="accent-[#1D4ED8]"
+                          />
+                          Pertahankan format saat paste
+                        </label>
                       </div>
+
+                      {pasteNotice && (
+                        <div className="flex items-center gap-2 text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-3 py-2">
+                          <ClipboardCheck className="w-4 h-4 shrink-0" />
+                          <span>{pasteNotice}</span>
+                        </div>
+                      )}
+
                       <textarea
+                        ref={contentRef}
                         required
-                        rows={8}
+                        rows={10}
                         maxLength={15000}
                         value={form.content}
+                        onPaste={handleContentPaste}
                         onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-                        placeholder="Gunakan baris kosong antar paragraf, ## untuk sub-bab, > untuk kutipan, dan - untuk daftar poin."
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none leading-relaxed"
+                        placeholder="Paste artikel langsung dari Word, Google Docs, Notion, atau website — paragraf, huruf tebal, miring, bullet/numbering, link, dan tabel otomatis dipertahankan."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none leading-relaxed font-mono sm:font-sans"
                       />
+                      <p className="text-[11px] text-[#64748B]">
+                        Tip: Copy-paste langsung dari Word / Google Docs / Notion / web — klik tab <strong>Pratinjau</strong> untuk melihat hasil akhirnya.
+                      </p>
                     </>
                   ) : (
-                    <div className="min-h-[210px] max-h-[340px] overflow-y-auto p-5 bg-white border border-[#CBD5E1]">
+                    <div className="min-h-[240px] max-h-[380px] overflow-y-auto p-5 bg-white border border-[#CBD5E1]">
                       {form.content.trim() ? (
                         <ArticleBodyRenderer content={form.content} />
                       ) : (
