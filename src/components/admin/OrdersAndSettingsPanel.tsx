@@ -3,6 +3,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   GraduationCap,
@@ -133,6 +135,8 @@ export function OrdersPanel({
   const [followUpPhone, setFollowUpPhone] = useState('');
   const [followUpMessage, setFollowUpMessage] = useState('');
   const [followUpCopied, setFollowUpCopied] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   const userPhoneByEmail = useMemo(() => {
     const map: Record<string, string> = {};
@@ -166,6 +170,35 @@ export function OrdersPanel({
       return matchStatus && matchQuery;
     });
   }, [orders, search, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter, pageSize]);
+
+  const effectivePageSize = pageSize === 0 ? Math.max(1, filteredOrders.length) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / effectivePageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * effectivePageSize;
+  const paginatedOrders = useMemo(
+    () => filteredOrders.slice(startIndex, startIndex + effectivePageSize),
+    [filteredOrders, startIndex, effectivePageSize]
+  );
+
+  const visiblePageNumbers = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    const windowStart = Math.max(2, safePage - 1);
+    const windowEnd = Math.min(totalPages - 1, safePage + 1);
+    if (windowStart > 2) pages.push('ellipsis');
+    for (let i = windowStart; i <= windowEnd; i += 1) {
+      pages.push(i);
+    }
+    if (windowEnd < totalPages - 1) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, safePage]);
 
   const handleSelectProduct = (prodId: string) => {
     setSelectedProdId(prodId);
@@ -366,7 +399,7 @@ export function OrdersPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F7]">
-              {filteredOrders.map((order) => {
+              {paginatedOrders.map((order) => {
                 const access = productAccessMap[order.productId];
                 const buyerPhone =
                   order.customerPhone || userPhoneByEmail[order.customerEmail.toLowerCase()] || '';
@@ -569,6 +602,85 @@ export function OrdersPanel({
           </table>
         )}
       </div>
+
+      {/* Pagination Bar */}
+      {filteredOrders.length > 0 && (
+        <div className="bg-white border border-[#D9E1EC] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#475569]">
+            <span className="tabular-nums">
+              Menampilkan{' '}
+              <strong className="font-mono text-[#0F172A]">{startIndex + 1}</strong>
+              –
+              <strong className="font-mono text-[#0F172A]">
+                {Math.min(startIndex + effectivePageSize, filteredOrders.length)}
+              </strong>{' '}
+              dari <strong className="font-mono text-[#0F172A]">{filteredOrders.length}</strong> pesanan
+            </span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
+              <span>Per halaman:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                aria-label="Jumlah pesanan per halaman"
+                className="px-2 py-1 text-xs font-mono bg-[#F6F8FB] border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={0}>Semua</option>
+              </select>
+            </label>
+          </div>
+
+          {totalPages > 1 && (
+            <nav className="inline-flex items-center gap-1 self-start sm:self-auto" aria-label="Navigasi halaman pesanan">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                aria-label="Halaman sebelumnya"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sebelumnya</span>
+              </button>
+
+              {visiblePageNumbers.map((item, i) =>
+                item === 'ellipsis' ? (
+                  <span key={`ellipsis-${i}`} className="px-2 text-xs text-[#94A3B8] select-none">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setCurrentPage(item)}
+                    aria-current={item === safePage ? 'page' : undefined}
+                    className={`min-w-[32px] h-[30px] px-2 text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      item === safePage
+                        ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                        : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                aria-label="Halaman berikutnya"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              >
+                <span className="hidden sm:inline">Berikutnya</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </nav>
+          )}
+        </div>
+      )}
 
       <ReceiptModal
         order={receiptOrder}
