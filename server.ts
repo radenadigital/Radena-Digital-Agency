@@ -236,14 +236,17 @@ app.post('/api/analytics/summary', (req: Request, res: Response) => {
   let pendingCount = 0;
   let paidCount = 0;
   let cancelledCount = 0;
+  let paidRevenueOrdersCount = 0;
 
+  const now = new Date();
+  const fallbackMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const monthlyMap = new Map<string, { monthKey: string; label: string; revenue: number; orders: number; target: number }>();
   const categoryMap = new Map<string, { category: string; revenue: number; orders: number }>();
 
   for (const order of orders) {
-    const amount = Number(order?.totalAmount) || 0;
+    const amount = Math.max(0, Number(order?.totalAmount) || 0);
     const status = String(order?.status || 'pending');
-    const monthKey = typeof order?.monthKey === 'string' && /^\d{4}-\d{2}$/.test(order.monthKey) ? order.monthKey : '2026-12';
+    const monthKey = typeof order?.monthKey === 'string' && /^\d{4}-\d{2}$/.test(order.monthKey) ? order.monthKey : fallbackMonthKey;
     const category = typeof order?.category === 'string' && order.category.trim() ? order.category.trim() : 'Lainnya';
 
     if (status === 'completed') completedCount += 1;
@@ -254,11 +257,13 @@ app.post('/api/analytics/summary', (req: Request, res: Response) => {
     const isCountedRevenue = validRevenueStatuses.has(status);
     if (isCountedRevenue) {
       totalRevenue += amount;
+      if (amount > 0) paidRevenueOrdersCount += 1;
     }
 
     const existingMonth = monthlyMap.get(monthKey);
-    const [, mm] = monthKey.split('-');
-    const label = `${MONTH_LABELS_ID[mm] || mm}`;
+    const [yy, mm] = monthKey.split('-');
+    const shortYear = yy ? yy.slice(-2) : '';
+    const label = `${MONTH_LABELS_ID[mm] || mm}${shortYear ? ` '${shortYear}` : ''}`;
     if (existingMonth) {
       existingMonth.orders += 1;
       if (isCountedRevenue) existingMonth.revenue += amount;
@@ -287,24 +292,26 @@ app.post('/api/analytics/summary', (req: Request, res: Response) => {
     }
   }
 
-  const monthlySeries = Array.from(monthlyMap.values())
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .map((m, idx, arr) => {
-      const avgRev = arr.reduce((acc, item) => acc + item.revenue, 0) / Math.max(1, arr.length);
-      return {
-        ...m,
-        target: Math.max(5_000_000, Math.round((avgRev * (1 + idx * 0.04)) / 500_000) * 500_000),
-      };
-    });
+  const rawMonths = Array.from(monthlyMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  const avgRev = rawMonths.reduce((acc, item) => acc + item.revenue, 0) / Math.max(1, rawMonths.length);
+  const monthlySeries = rawMonths.map((m, idx) => ({
+    ...m,
+    target:
+      avgRev > 0 && avgRev < 1_000_000
+        ? Math.max(100_000, Math.round((avgRev * (1 + idx * 0.04)) / 50_000) * 50_000)
+        : Math.max(5_000_000, Math.round((avgRev * (1 + idx * 0.04)) / 500_000) * 500_000),
+  }));
 
   const lastRev = monthlySeries.length >= 1 ? monthlySeries[monthlySeries.length - 1].revenue : 0;
   const prevRev = monthlySeries.length >= 2 ? monthlySeries[monthlySeries.length - 2].revenue : 0;
   const growthPercent = prevRev > 0 ? Math.round(((lastRev - prevRev) / prevRev) * 1000) / 10 : lastRev > 0 ? 100 : 0;
 
-  const revenueOrdersCount = completedCount + paidCount;
-  const averageOrderValue = revenueOrdersCount > 0 ? Math.round(totalRevenue / revenueOrdersCount) : 0;
+  const averageOrderValue = paidRevenueOrdersCount > 0 ? Math.round(totalRevenue / paidRevenueOrdersCount) : 0;
 
-  const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => b.revenue - a.revenue);
+  const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => {
+    if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+    return b.orders - a.orders;
+  });
   const statusBreakdown = [
     { name: 'Selesai', value: completedCount, color: '#1D4ED8' },
     { name: 'Dibayar', value: paidCount, color: '#EAB308' },

@@ -63,12 +63,37 @@ export function AdminOverview({
   onChangeTab,
 }: AdminOverviewProps) {
   const [range, setRange] = useState<'6m' | 'all'>('all');
+  const [recentFilter, setRecentFilter] = useState<'all' | 'paid'>('all');
   const [exporting, setExporting] = useState(false);
 
   const chartSeries = useMemo(() => {
     const list = analytics?.monthlySeries || [];
     return range === '6m' ? list.slice(-6) : list;
   }, [analytics, range]);
+
+  const paidCategoryBreakdown = useMemo(
+    () => (analytics?.categoryBreakdown || []).filter((item) => item.revenue > 0),
+    [analytics]
+  );
+
+  const totalRevenue = analytics?.totalRevenue || 0;
+  const formattedTotalRevenue =
+    totalRevenue >= 1_000_000 ? formatCompactIDR(totalRevenue) : formatIDR(totalRevenue);
+
+  const paidOrdersCount = useMemo(
+    () =>
+      orders.filter((o) => (o.status === 'paid' || o.status === 'completed') && o.totalAmount > 0)
+        .length,
+    [orders]
+  );
+
+  const recentOrders = useMemo(() => {
+    const filtered =
+      recentFilter === 'paid'
+        ? orders.filter((o) => o.totalAmount > 0)
+        : orders;
+    return filtered.slice(0, 6);
+  }, [orders, recentFilter]);
 
   const handleExport = async () => {
     setExporting(true);
@@ -94,7 +119,7 @@ export function AdminOverview({
         <div>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">Ringkasan Penjualan &amp; Konten</h2>
           <p className="text-sm text-[#64748B] mt-1">
-            Statistik transaksi yang dihitung melalui Node.js API dan data CMS waktu nyata.
+            Statistik transaksi waktu nyata dari seluruh pesanan online &amp; input manual.
           </p>
         </div>
 
@@ -209,13 +234,18 @@ export function AdminOverview({
             <span>Total Pendapatan</span>
             <TrendingUp className="w-4 h-4 text-[#B91C1C]" />
           </div>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]">
-            {analyticsLoading ? '...' : formatCompactIDR(analytics?.totalRevenue || 0)}
+          <p
+            className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]"
+            title={formatIDR(totalRevenue)}
+          >
+            {analyticsLoading ? '...' : formattedTotalRevenue}
           </p>
           <p className="text-xs text-[#64748B] tabular-nums">
-            {analytics && analytics.growthPercent !== 0
-              ? `${analytics.growthPercent > 0 ? '+' : ''}${analytics.growthPercent}% vs bulan lalu`
-              : `AOV ${formatCompactIDR(analytics?.averageOrderValue || 0)}`}
+            {paidOrdersCount > 0
+              ? `${paidOrdersCount} berbayar · AOV ${formatIDR(analytics?.averageOrderValue || 0)}`
+              : analytics && analytics.growthPercent !== 0
+                ? `${analytics.growthPercent > 0 ? '+' : ''}${analytics.growthPercent}% vs bulan lalu`
+                : 'Belum ada transaksi berbayar'}
           </p>
         </div>
 
@@ -341,11 +371,13 @@ export function AdminOverview({
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="label" tick={{ fill: '#64748B', fontSize: 12 }} axisLine={{ stroke: '#D9E1EC' }} tickLine={false} />
                   <YAxis
-                    tickFormatter={(v: number) => `${Math.round(v / 1_000_000)}Jt`}
-                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    tickFormatter={(v: number) =>
+                      v === 0 ? '0' : formatCompactIDR(v).replace(/^Rp\s?/, '')
+                    }
+                    tick={{ fill: '#64748B', fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
-                    width={46}
+                    width={54}
                   />
                   <Tooltip
                     formatter={(val: unknown, name: unknown) => [
@@ -448,64 +480,116 @@ export function AdminOverview({
             <h3 className="font-serif text-xl font-semibold text-[#0F172A]">Pendapatan per Kategori</h3>
             <p className="text-xs text-[#64748B] mt-0.5">Kontribusi masing-masing lini produk digital.</p>
           </div>
-          {!analytics || analytics.categoryBreakdown.length === 0 ? (
-            <div className="h-[220px] flex items-center justify-center text-xs text-[#64748B]">
-              Belum ada kategori terjual.
+          {!analytics || paidCategoryBreakdown.length === 0 ? (
+            <div className="h-[220px] flex flex-col items-center justify-center text-center px-4 space-y-1.5">
+              <p className="text-xs font-medium text-[#64748B]">Belum ada kategori berbayar terjual.</p>
+              {analytics && analytics.categoryBreakdown.length > 0 && (
+                <p className="text-[11px] text-[#94A3B8]">
+                  Tercatat {analytics.completedCount + analytics.paidCount} transaksi Rp 0 (gratis member).
+                </p>
+              )}
             </div>
           ) : (
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.categoryBreakdown} layout="vertical" margin={{ left: 10, right: 16 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
-                  <XAxis
-                    type="number"
-                    tickFormatter={(v: number) => `${Math.round(v / 1_000_000)}Jt`}
-                    tick={{ fill: '#64748B', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="category"
-                    tick={{ fill: '#1E293B', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={92}
-                  />
-                  <Tooltip
-                    formatter={(val: unknown) => [formatIDR(Number(val)), 'Pendapatan']}
-                    contentStyle={{
-                      backgroundColor: '#0F2242',
-                      border: '1px solid #FACC15',
-                      borderRadius: 0,
-                      color: '#FFFFFF',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="revenue" barSize={18}>
-                    {analytics.categoryBreakdown.map((_, idx) => (
-                      <Cell key={`bar-${idx}`} fill={BAR_COLORS[idx % BAR_COLORS.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="space-y-4">
+              <div className="h-[190px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={paidCategoryBreakdown} layout="vertical" margin={{ left: 6, right: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tickFormatter={(v: number) =>
+                        v === 0 ? '0' : formatCompactIDR(v).replace(/^Rp\s?/, '')
+                      }
+                      tick={{ fill: '#64748B', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="category"
+                      tick={{ fill: '#1E293B', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={110}
+                    />
+                    <Tooltip
+                      formatter={(val: unknown) => [formatIDR(Number(val)), 'Pendapatan']}
+                      contentStyle={{
+                        backgroundColor: '#0F2242',
+                        border: '1px solid #FACC15',
+                        borderRadius: 0,
+                        color: '#FFFFFF',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="revenue" barSize={20}>
+                      {paidCategoryBreakdown.map((_, idx) => (
+                        <Cell key={`bar-${idx}`} fill={BAR_COLORS[idx % BAR_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-1.5 pt-3 border-t border-[#EEF2F7]">
+                {paidCategoryBreakdown.map((item, idx) => (
+                  <div key={item.category} className="flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 shrink-0 inline-block"
+                        style={{ backgroundColor: BAR_COLORS[idx % BAR_COLORS.length] }}
+                      />
+                      <span className="text-[#334155] truncate">{item.category}</span>
+                      <span className="text-[#94A3B8] shrink-0">({item.orders}x)</span>
+                    </div>
+                    <span className="font-mono tabular-nums font-semibold text-[#B91C1C] shrink-0">
+                      {formatIDR(item.revenue)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
         <div className="xl:col-span-7 bg-white border border-[#D9E1EC] p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-serif text-xl font-semibold text-[#0F172A]">Transaksi Terbaru</h3>
-            <button
-              type="button"
-              onClick={() => onChangeTab('orders')}
-              className="text-xs font-semibold text-[#1D4ED8] hover:text-[#B91C1C] cursor-pointer"
-            >
-              Kelola Semua
-            </button>
+            <div className="flex items-center gap-3">
+              <div className="inline-flex items-center p-0.5 bg-[#EEF2F7] border border-[#D9E1EC]">
+                <button
+                  type="button"
+                  onClick={() => setRecentFilter('all')}
+                  className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    recentFilter === 'all' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecentFilter('paid')}
+                  className={`px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    recentFilter === 'paid' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155]'
+                  }`}
+                >
+                  Berbayar ({orders.filter((o) => o.totalAmount > 0).length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeTab('orders')}
+                className="text-xs font-semibold text-[#1D4ED8] hover:text-[#B91C1C] cursor-pointer whitespace-nowrap"
+              >
+                Kelola Semua
+              </button>
+            </div>
           </div>
-          {orders.length === 0 ? (
-            <p className="py-12 text-center text-xs text-[#64748B]">Belum ada transaksi tercatat.</p>
+          {recentOrders.length === 0 ? (
+            <p className="py-12 text-center text-xs text-[#64748B]">
+              {recentFilter === 'paid'
+                ? 'Belum ada transaksi berbayar tercatat.'
+                : 'Belum ada transaksi tercatat.'}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -519,14 +603,18 @@ export function AdminOverview({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2F7]">
-                  {orders.slice(0, 5).map((order) => (
+                  {recentOrders.map((order) => (
                     <tr key={order.id} className="hover:bg-[#F6F8FB]">
                       <td className="py-3 pr-4 font-mono text-xs text-[#334155] whitespace-nowrap">
                         {order.orderCode}
                       </td>
                       <td className="py-3 pr-4 text-[#0F172A] whitespace-nowrap">{order.customerName}</td>
                       <td className="py-3 pr-4 text-[#334155] max-w-[180px] truncate">{order.productTitle}</td>
-                      <td className="py-3 pr-4 font-mono text-xs tabular-nums text-right text-[#B91C1C] font-medium whitespace-nowrap">
+                      <td
+                        className={`py-3 pr-4 font-mono text-xs tabular-nums text-right font-medium whitespace-nowrap ${
+                          order.totalAmount > 0 ? 'text-[#B91C1C] font-semibold' : 'text-[#15803D]'
+                        }`}
+                      >
                         {formatIDR(order.totalAmount)}
                       </td>
                       <td className={`py-3 text-xs font-semibold text-right whitespace-nowrap ${ORDER_STATUS_COLORS[order.status]}`}>

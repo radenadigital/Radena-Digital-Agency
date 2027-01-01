@@ -42,6 +42,7 @@ import {
   slugifyClient,
   sortProductsByOrder,
 } from './lib/formatters';
+import { computeAnalyticsSummary } from './lib/analytics';
 import {
   cacheProductImage,
   isProductImageRef,
@@ -428,7 +429,22 @@ export function RadenaApp() {
         try {
           const oSnap = await getDocs(query(collection(db, 'orders'), limit(200)));
           const list = oSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }));
-          list.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+          list.sort((a, b) => {
+            const ta =
+              a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt
+                ? a.createdAt.toMillis()
+                : a.createdAt
+                  ? Date.parse(String(a.createdAt)) || 0
+                  : 0;
+            const tb =
+              b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt
+                ? b.createdAt.toMillis()
+                : b.createdAt
+                  ? Date.parse(String(b.createdAt)) || 0
+                  : 0;
+            if (ta !== tb) return tb - ta;
+            return b.monthKey.localeCompare(a.monthKey);
+          });
           setOrders(list);
         } catch (err) {
           console.warn('Admin orders load error:', err);
@@ -616,11 +632,16 @@ export function RadenaApp() {
     };
   }, [user, canEditCms, publicProducts]);
 
-  // Call Node.js server API to compute sales statistics whenever orders update
+  // Compute sales analytics immediately client-side so revenue & charts always work on static hosting,
+  // and optionally sync with Node.js API when available.
+  const localAnalytics = useMemo(() => computeAnalyticsSummary(orders), [orders]);
+
   useEffect(() => {
     let active = true;
+    setAnalytics(localAnalytics);
+
     const computeAnalytics = async () => {
-      setAnalyticsLoading(true);
+      setAnalyticsLoading(false);
       try {
         const resp = await fetch('/api/analytics/summary', {
           method: 'POST',
@@ -635,21 +656,27 @@ export function RadenaApp() {
             })),
           }),
         });
-        if (resp.ok && active) {
+        const contentType = resp.headers.get('content-type') || '';
+        if (resp.ok && contentType.includes('application/json') && active) {
           const json = (await resp.json()) as AnalyticsSummary;
-          setAnalytics(json);
+          if (
+            json &&
+            typeof json.totalRevenue === 'number' &&
+            Array.isArray(json.categoryBreakdown) &&
+            Array.isArray(json.monthlySeries)
+          ) {
+            setAnalytics(json);
+          }
         }
-      } catch (err) {
-        console.warn('Analytics API error:', err);
-      } finally {
-        if (active) setAnalyticsLoading(false);
+      } catch {
+        // Fallback already populated via localAnalytics
       }
     };
     void computeAnalytics();
     return () => {
       active = false;
     };
-  }, [orders]);
+  }, [orders, localAnalytics]);
 
   // Public display data falls back to curated preview only when Firestore has no published entries yet
   const displayProducts = useMemo(
