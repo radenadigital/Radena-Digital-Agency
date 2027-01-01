@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   FileEdit,
   Image as ImageIcon,
+  Mail,
   MessageCircle,
   RotateCcw,
   Save,
@@ -26,11 +28,15 @@ import {
   DEFAULT_FOLLOW_UP_TEMPLATES,
   FOLLOW_UP_PLACEHOLDERS,
   FOLLOW_UP_TEMPLATE_LABELS,
+  buildFollowUpEmailSubject,
+  buildGmailComposeUrl,
+  buildMailtoUrl,
   clearFollowUpLogEntry,
   getOrderAgeHours,
   getOrderAgeLabel,
   getOrderTimestampMs,
   getRecommendedTemplateForOrder,
+  isValidFollowUpEmail,
   loadCustomFollowUpTemplates,
   loadFollowUpLog,
   recordFollowUpSent,
@@ -126,6 +132,9 @@ export function WhatsAppFollowUpPanel({
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [activeTemplate, setActiveTemplate] = useState<FollowUpTemplateKey>('reminder');
   const [phoneInput, setPhoneInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [isSubjectEdited, setIsSubjectEdited] = useState(false);
   const [messageText, setMessageText] = useState('');
   const [isMessageEdited, setIsMessageEdited] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -196,10 +205,13 @@ export function WhatsAppFollowUpPanel({
     [filteredQueue, pendingOrders, selectedOrderId]
   );
 
-  // Sync phone & recommended template whenever selectedOrder changes
+  // Sync phone, email & recommended template whenever selectedOrder changes
   useEffect(() => {
     if (!selectedOrder) {
       setPhoneInput('');
+      setEmailInput('');
+      setEmailSubject('');
+      setIsSubjectEdited(false);
       setMessageText('');
       setIsMessageEdited(false);
       return;
@@ -214,11 +226,20 @@ export function WhatsAppFollowUpPanel({
     );
     setSelectedOrderId(selectedOrder.id);
     setPhoneInput(buyerPhone);
+    setEmailInput(selectedOrder.customerEmail || '');
+    setEmailSubject(buildFollowUpEmailSubject(recommended, selectedOrder));
+    setIsSubjectEdited(false);
     setActiveTemplate(recommended);
     setIsMessageEdited(false);
     setCopied(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOrder?.id]);
+
+  // Regenerate subject when template changes (unless user manually edited it)
+  useEffect(() => {
+    if (!selectedOrder || isSubjectEdited) return;
+    setEmailSubject(buildFollowUpEmailSubject(activeTemplate, selectedOrder));
+  }, [activeTemplate, isSubjectEdited, selectedOrder]);
 
   // Regenerate message automatically when options or template change (unless user manually edited it)
   useEffect(() => {
@@ -246,6 +267,7 @@ export function WhatsAppFollowUpPanel({
   const handleSelectOrder = (order: Order) => {
     setSelectedOrderId(order.id);
     setIsMessageEdited(false);
+    setIsSubjectEdited(false);
     setCopied(false);
   };
 
@@ -258,7 +280,9 @@ export function WhatsAppFollowUpPanel({
         deadlineText,
       })
     );
+    setEmailSubject(buildFollowUpEmailSubject(activeTemplate, selectedOrder));
     setIsMessageEdited(false);
+    setIsSubjectEdited(false);
     setCopied(false);
   };
 
@@ -267,7 +291,7 @@ export function WhatsAppFollowUpPanel({
     try {
       await navigator.clipboard.writeText(messageText);
       setCopied(true);
-      onNotify('Pesan follow-up WhatsApp berhasil disalin.', 'success');
+      onNotify('Pesan follow-up berhasil disalin.', 'success');
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
       onNotify('Gagal menyalin pesan ke clipboard.', 'error');
@@ -353,6 +377,12 @@ export function WhatsAppFollowUpPanel({
   const selectedWaUrl = selectedOrder
     ? buildWhatsAppUrl(phoneInput.trim(), messageText)
     : null;
+  const selectedMailtoUrl = selectedOrder
+    ? buildMailtoUrl(emailInput.trim(), emailSubject, messageText)
+    : null;
+  const selectedGmailUrl = selectedOrder
+    ? buildGmailComposeUrl(emailInput.trim(), emailSubject, messageText)
+    : null;
 
   const selectedLog = selectedOrder ? followUpLog[selectedOrder.id] : undefined;
   const recommendedKey = selectedOrder
@@ -367,6 +397,15 @@ export function WhatsAppFollowUpPanel({
     settings,
     { greeting, deadlineText }
   );
+  const templateEmailSubjectPreview = buildFollowUpEmailSubject(
+    editingTemplateKey,
+    previewOrder
+  );
+  const templateMailtoPreview = buildMailtoUrl(
+    previewOrder.customerEmail,
+    templateEmailSubjectPreview,
+    templateLivePreview
+  );
 
   const hasUnsavedTemplateChanges =
     draftTemplates[editingTemplateKey] !== templates[editingTemplateKey];
@@ -379,10 +418,10 @@ export function WhatsAppFollowUpPanel({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
-            Generator Follow-up WhatsApp
+            Generator Follow-up WhatsApp &amp; Email
           </h2>
           <p className="text-sm text-[#64748B] mt-1 max-w-2xl">
-            Siapkan pesan pengingat pembayaran otomatis untuk pesanan yang masih menunggu bayar, sesuaikan template dengan variabel dinamis, lalu salin atau kirim langsung via WhatsApp.
+            Siapkan pesan pengingat pembayaran otomatis untuk pesanan yang masih menunggu bayar, sesuaikan template dengan variabel dinamis, lalu salin, kirim via WhatsApp, atau kirim ke Email pembeli.
           </p>
         </div>
 
@@ -453,7 +492,7 @@ export function WhatsAppFollowUpPanel({
               <span className="text-xs font-sans font-normal text-[#64748B] ml-1">sudah</span>
             </p>
           </div>
-          <p className="text-[11px] text-[#64748B]">Otomatis tercatat saat klik Kirim via WhatsApp</p>
+          <p className="text-[11px] text-[#64748B]">Otomatis tercatat saat klik Kirim via WhatsApp / Email</p>
         </div>
       </div>
 
@@ -609,6 +648,20 @@ export function WhatsAppFollowUpPanel({
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p className="text-[#1E3A8A] truncate min-w-0">
+                  <span className="font-semibold">Subjek Email:</span> {templateEmailSubjectPreview}
+                </p>
+                {templateMailtoPreview && (
+                  <a
+                    href={templateMailtoPreview}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#93C5FD] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors shrink-0"
+                  >
+                    <Mail className="w-3 h-3" />
+                    Coba di Email
+                  </a>
+                )}
               </div>
               <div className="bg-[#F0FDF4] border border-[#BBF7D0] p-4 text-xs sm:text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap">
                 {templateLivePreview}
@@ -777,6 +830,12 @@ export function WhatsAppFollowUpPanel({
                           </span>
                         )}
 
+                        {isValidFollowUpEmail(order.customerEmail) && (
+                          <span className="px-1.5 py-0.5 bg-white text-[#1D4ED8] border border-[#BFDBFE] font-mono">
+                            Email siap
+                          </span>
+                        )}
+
                         {hasProof && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
                             <ImageIcon className="w-2.5 h-2.5" />
@@ -883,6 +942,7 @@ export function WhatsAppFollowUpPanel({
                           onClick={() => {
                             setActiveTemplate(tpl.key);
                             setIsMessageEdited(false);
+                            setIsSubjectEdited(false);
                             setCopied(false);
                           }}
                           className={`p-2.5 text-left border transition-colors cursor-pointer relative ${
@@ -907,7 +967,7 @@ export function WhatsAppFollowUpPanel({
 
                 {/* Personalization Options */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <div className="sm:col-span-5">
+                  <div className="sm:col-span-6">
                     <label
                       htmlFor="wa-gen-phone"
                       className="block text-[11px] font-semibold text-[#0F2242] mb-1"
@@ -924,7 +984,24 @@ export function WhatsAppFollowUpPanel({
                     />
                   </div>
 
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor="wa-gen-email"
+                      className="block text-[11px] font-semibold text-[#0F2242] mb-1"
+                    >
+                      Email Pembeli (Kirim via Email)
+                    </label>
+                    <input
+                      id="wa-gen-email"
+                      type="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="pembeli@email.com"
+                      className="w-full px-3 py-2 text-xs font-mono bg-[#F8FAFC] border border-[#CBD5E1] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-5">
                     <p className="text-[11px] font-semibold text-[#0F2242] mb-1">Sapaan</p>
                     <div className="grid grid-cols-3 border border-[#CBD5E1] bg-white">
                       {(
@@ -953,7 +1030,7 @@ export function WhatsAppFollowUpPanel({
                     </div>
                   </div>
 
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-7">
                     <label
                       htmlFor="wa-gen-deadline"
                       className="block text-[11px] font-semibold text-[#0F2242] mb-1"
@@ -995,6 +1072,27 @@ export function WhatsAppFollowUpPanel({
                   ))}
                 </div>
 
+                {/* Email Subject */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="wa-gen-subject"
+                    className="block text-[11px] font-semibold text-[#0F2242]"
+                  >
+                    Subjek Email (digunakan saat Kirim ke Email)
+                  </label>
+                  <input
+                    id="wa-gen-subject"
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => {
+                      setEmailSubject(e.target.value);
+                      setIsSubjectEdited(true);
+                    }}
+                    placeholder="Pengingat Pembayaran Pesanan..."
+                    className="w-full px-3 py-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
                 {/* Generated Message Textarea */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1026,15 +1124,85 @@ export function WhatsAppFollowUpPanel({
                     }}
                     className="w-full px-3.5 py-3 text-xs sm:text-sm leading-relaxed bg-[#F8FAFC] border border-[#CBD5E1] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                   />
-                  {!selectedWaUrl && (
-                    <p className="text-[11px] text-[#A16207]">
-                      Nomor WhatsApp belum valid/kosong — Anda bisa mengisi nomor di atas atau klik &ldquo;Salin Pesan&rdquo;.
-                    </p>
+                  {(!selectedWaUrl || !selectedMailtoUrl) && (
+                    <div className="space-y-0.5 text-[11px] text-[#A16207]">
+                      {!selectedWaUrl && (
+                        <p>
+                          Nomor WhatsApp belum valid/kosong — isi nomor di atas, kirim ke Email, atau klik &ldquo;Salin Pesan&rdquo;.
+                        </p>
+                      )}
+                      {!selectedMailtoUrl && (
+                        <p>
+                          Alamat email pembeli belum valid/kosong — perbaiki email di atas untuk mengaktifkan tombol Kirim ke Email.
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 {/* Primary Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#D9E1EC]">
+                <div className="space-y-3 pt-3 border-t border-[#D9E1EC]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedWaUrl ? (
+                      <a
+                        href={selectedWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleMarkSent(selectedOrder.id, activeTemplate, true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Kirim via WhatsApp
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#94A3B8] text-white opacity-70 cursor-not-allowed">
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Kirim via WhatsApp
+                      </span>
+                    )}
+
+                    {selectedMailtoUrl ? (
+                      <a
+                        href={selectedMailtoUrl}
+                        onClick={() => handleMarkSent(selectedOrder.id, activeTemplate, true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] transition-colors"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Kirim ke Email
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#94A3B8] text-white opacity-70 cursor-not-allowed">
+                        <Mail className="w-3.5 h-3.5" />
+                        Kirim ke Email
+                      </span>
+                    )}
+
+                    {selectedGmailUrl ? (
+                      <a
+                        href={selectedGmailUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleMarkSent(selectedOrder.id, activeTemplate, true)}
+                        title="Buka draft email langsung di Gmail Web"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Buka di Gmail
+                      </a>
+                    ) : null}
+
+                    {pendingOrders.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleJumpNextUncontacted}
+                        className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer sm:ml-auto"
+                      >
+                        Berikutnya
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -1062,37 +1230,6 @@ export function WhatsAppFollowUpPanel({
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Tandai Sudah Follow-up
                     </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selectedWaUrl ? (
-                      <a
-                        href={selectedWaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => handleMarkSent(selectedOrder.id, activeTemplate, true)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Kirim via WhatsApp
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#94A3B8] text-white opacity-70 cursor-not-allowed">
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Kirim via WhatsApp
-                      </span>
-                    )}
-
-                    {pendingOrders.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={handleJumpNextUncontacted}
-                        className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold bg-[#0F2242] text-[#FACC15] hover:bg-[#163366] transition-colors cursor-pointer"
-                      >
-                        Berikutnya
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
                   </div>
                 </div>
 

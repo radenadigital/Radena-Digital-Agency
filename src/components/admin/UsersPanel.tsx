@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Download, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { CustomerSegment, Order, UserProfile, UserRole } from '../../types/cms';
 import {
   CUSTOMER_SEGMENT_COLORS,
@@ -61,6 +61,128 @@ const EMPTY_CUSTOMER_FORM: CustomerFormInput = {
   notes: '',
 };
 
+function buildVisiblePages(totalPages: number, safePage: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages: Array<number | 'ellipsis'> = [1];
+  const windowStart = Math.max(2, safePage - 1);
+  const windowEnd = Math.min(totalPages - 1, safePage + 1);
+  if (windowStart > 2) pages.push('ellipsis');
+  for (let i = windowStart; i <= windowEnd; i += 1) {
+    pages.push(i);
+  }
+  if (windowEnd < totalPages - 1) pages.push('ellipsis');
+  pages.push(totalPages);
+  return pages;
+}
+
+interface PaginationBarProps {
+  totalItems: number;
+  itemLabel: string;
+  page: number;
+  pageSize: number;
+  onPageChange: (next: number) => void;
+  onPageSizeChange: (next: number) => void;
+}
+
+function PaginationBar({
+  totalItems,
+  itemLabel,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: PaginationBarProps) {
+  if (totalItems === 0) return null;
+  const effectivePageSize = pageSize === 0 ? Math.max(1, totalItems) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(totalItems / effectivePageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * effectivePageSize;
+  const visiblePageNumbers = buildVisiblePages(totalPages, safePage);
+
+  return (
+    <div className="bg-white border border-[#D9E1EC] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#475569]">
+        <span className="tabular-nums">
+          Menampilkan{' '}
+          <strong className="font-mono text-[#0F172A]">{startIndex + 1}</strong>
+          –
+          <strong className="font-mono text-[#0F172A]">
+            {Math.min(startIndex + effectivePageSize, totalItems)}
+          </strong>{' '}
+          dari <strong className="font-mono text-[#0F172A]">{totalItems}</strong> {itemLabel}
+        </span>
+        <label className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
+          <span>Per halaman:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            aria-label={`Jumlah ${itemLabel} per halaman`}
+            className="px-2 py-1 text-xs font-mono bg-[#F6F8FB] border border-[#CBD5E1] text-[#0F172A] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+          >
+            <option value={10}>10</option>
+            <option value={20}>20</option>
+            <option value={50}>50</option>
+            <option value={0}>Semua</option>
+          </select>
+        </label>
+      </div>
+
+      {totalPages > 1 && (
+        <nav
+          className="inline-flex items-center gap-1 self-start sm:self-auto"
+          aria-label={`Navigasi halaman ${itemLabel}`}
+        >
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(Math.max(1, safePage - 1))}
+            aria-label="Halaman sebelumnya"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sebelumnya</span>
+          </button>
+
+          {visiblePageNumbers.map((item, i) =>
+            item === 'ellipsis' ? (
+              <span key={`ellipsis-${i}`} className="px-2 text-xs text-[#94A3B8] select-none">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                aria-current={item === safePage ? 'page' : undefined}
+                className={`min-w-[32px] h-[30px] px-2 text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                  item === safePage
+                    ? 'bg-[#0F2242] border-[#0F2242] text-[#FACC15]'
+                    : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+            aria-label="Halaman berikutnya"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          >
+            <span className="hidden sm:inline">Berikutnya</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+}
+
 export function UsersPanel({
   users,
   orders,
@@ -95,6 +217,12 @@ export function UsersPanel({
   const [custError, setCustError] = useState('');
   const [detailCustomer, setDetailCustomer] = useState<CustomerSummaryRow | null>(null);
   const [exportingCust, setExportingCust] = useState(false);
+
+  // Pagination state (independent per tab)
+  const [custPage, setCustPage] = useState(1);
+  const [custPageSize, setCustPageSize] = useState<number>(10);
+  const [teamPage, setTeamPage] = useState(1);
+  const [teamPageSize, setTeamPageSize] = useState<number>(10);
 
   // Merge users (role: customer) with unique buyers from orders
   const allCustomers = useMemo<CustomerSummaryRow[]>(() => {
@@ -190,6 +318,32 @@ export function UsersPanel({
       return matchRole && matchQ;
     });
   }, [users, search, roleFilter]);
+
+  useEffect(() => {
+    setCustPage(1);
+  }, [custSearch, segmentFilter, custPageSize]);
+
+  useEffect(() => {
+    setTeamPage(1);
+  }, [search, roleFilter, teamPageSize]);
+
+  const effectiveCustPageSize =
+    custPageSize === 0 ? Math.max(1, filteredCustomers.length) : custPageSize;
+  const custTotalPages = Math.max(1, Math.ceil(filteredCustomers.length / effectiveCustPageSize));
+  const safeCustPage = Math.min(custPage, custTotalPages);
+  const paginatedCustomers = useMemo(() => {
+    const start = (safeCustPage - 1) * effectiveCustPageSize;
+    return filteredCustomers.slice(start, start + effectiveCustPageSize);
+  }, [filteredCustomers, safeCustPage, effectiveCustPageSize]);
+
+  const effectiveTeamPageSize =
+    teamPageSize === 0 ? Math.max(1, filteredTeam.length) : teamPageSize;
+  const teamTotalPages = Math.max(1, Math.ceil(filteredTeam.length / effectiveTeamPageSize));
+  const safeTeamPage = Math.min(teamPage, teamTotalPages);
+  const paginatedTeam = useMemo(() => {
+    const start = (safeTeamPage - 1) * effectiveTeamPageSize;
+    return filteredTeam.slice(start, start + effectiveTeamPageSize);
+  }, [filteredTeam, safeTeamPage, effectiveTeamPageSize]);
 
   const roleCounts = useMemo(
     () => ({
@@ -448,7 +602,7 @@ export function UsersPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2F7]">
-                  {filteredCustomers.map((c) => (
+                  {paginatedCustomers.map((c) => (
                     <tr key={c.key} className="hover:bg-[#F6F8FB]">
                       <td className="py-3 px-4">
                         <div className="min-w-[180px]">
@@ -512,6 +666,15 @@ export function UsersPanel({
               </table>
             )}
           </div>
+
+          <PaginationBar
+            totalItems={filteredCustomers.length}
+            itemLabel="pelanggan"
+            page={safeCustPage}
+            pageSize={custPageSize}
+            onPageChange={setCustPage}
+            onPageSizeChange={setCustPageSize}
+          />
         </div>
       )}
 
@@ -594,7 +757,7 @@ export function UsersPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2F7]">
-                  {filteredTeam.map((u) => {
+                  {paginatedTeam.map((u) => {
                     const isRootAdmin = u.email === BOOTSTRAPPED_ADMIN_EMAIL || u.id === currentUserId;
                     return (
                       <tr key={u.id} className="hover:bg-[#F6F8FB]">
@@ -662,6 +825,15 @@ export function UsersPanel({
               </table>
             )}
           </div>
+
+          <PaginationBar
+            totalItems={filteredTeam.length}
+            itemLabel="pengguna"
+            page={safeTeamPage}
+            pageSize={teamPageSize}
+            onPageChange={setTeamPage}
+            onPageSizeChange={setTeamPageSize}
+          />
         </div>
       )}
 

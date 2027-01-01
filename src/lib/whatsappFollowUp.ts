@@ -343,3 +343,61 @@ export function buildFollowUpMessage(
   const templates = loadCustomFollowUpTemplates();
   return renderFollowUpTemplate(templates[template], order, access, settings, options);
 }
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidFollowUpEmail(raw?: string): boolean {
+  if (!raw) return false;
+  return SIMPLE_EMAIL_RE.test(raw.trim());
+}
+
+export function buildFollowUpEmailSubject(
+  templateKey: FollowUpTemplateKey,
+  order: Order
+): string {
+  switch (templateKey) {
+    case 'payment':
+      return `Detail Pembayaran & QRIS Pesanan ${order.orderCode} — Radena Digital`;
+    case 'bonus-nudge':
+      return `Bonus All-Access Menanti — Selesaikan Pesanan ${order.orderCode}`;
+    case 'last-call':
+      return `Konfirmasi Terakhir Pesanan ${order.orderCode} — Radena Digital`;
+    case 'delivery':
+      return `Akses Produk Digital (${order.orderCode}) — ${order.productTitle}`;
+    case 'reminder':
+    default:
+      return `Pengingat Pembayaran Pesanan ${order.orderCode} — ${order.productTitle}`;
+  }
+}
+
+export function buildMailtoUrl(
+  email?: string,
+  subject?: string,
+  body?: string
+): string | null {
+  const cleanEmail = (email || '').trim();
+  if (!isValidFollowUpEmail(cleanEmail)) return null;
+  const params = new URLSearchParams();
+  if (subject?.trim()) params.set('subject', subject.trim());
+  if (body?.trim()) params.set('body', body.trim());
+  const qs = params.toString().replace(/\+/g, '%20');
+  return `mailto:${encodeURIComponent(cleanEmail)}${qs ? `?${qs}` : ''}`;
+}
+
+export function buildGmailComposeUrl(
+  email?: string,
+  subject?: string,
+  body?: string
+): string | null {
+  const cleanEmail = (email || '').trim();
+  if (!isValidFollowUpEmail(cleanEmail)) return null;
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    to: cleanEmail,
+  });
+  if (subject?.trim()) params.set('su', subject.trim());
+  if (body?.trim()) params.set('body', body.trim());
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+

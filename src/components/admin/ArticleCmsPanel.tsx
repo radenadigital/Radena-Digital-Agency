@@ -1,5 +1,21 @@
-import { useMemo, useRef, useState } from 'react';
-import { Check, ClipboardCheck, Code2, Copy, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ClipboardCheck,
+  Code2,
+  Copy,
+  ExternalLink,
+  Eye,
+  LayoutGrid,
+  Link2,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { Article, ProductImageUpload, PublishStatus } from '../../types/cms';
 import { ARTICLE_CATEGORY_SUGGESTIONS, ASSET_IMAGES, IMAGE_PRESET_OPTIONS } from '../../lib/seedData';
 import { formatDateID, isSafeImageUrl, slugifyClient } from '../../lib/formatters';
@@ -61,6 +77,72 @@ export function ArticleCmsPanel({
   const [pasteNotice, setPasteNotice] = useState('');
   const contentRef = useRef<HTMLTextAreaElement | null>(null);
   const pasteTimerRef = useRef<number | null>(null);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>(() => {
+    try {
+      const saved = window.localStorage.getItem('radena_cms_article_view_mode');
+      return saved === 'grid' ? 'grid' : 'table';
+    } catch {
+      return 'table';
+    }
+  });
+  const [copiedArticleId, setCopiedArticleId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('radena_cms_article_view_mode', viewMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [viewMode]);
+
+  const getArticleLinkMeta = (a: Article) => {
+    const slug = (a.slug || a.id).trim();
+    const path = `/artikel/${encodeURIComponent(slug)}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mesindigital.web.id';
+    return {
+      path,
+      fullUrl: `${origin}${path}`,
+      displayPath: `/artikel/${slug}`,
+      isPublished: a.status === 'published',
+    };
+  };
+
+  const handleCopyArticleLink = async (articleId: string, url: string) => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedArticleId(articleId);
+      window.setTimeout(() => {
+        setCopiedArticleId((prev) => (prev === articleId ? null : prev));
+      }, 2000);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setCopiedArticleId(articleId);
+        window.setTimeout(() => {
+          setCopiedArticleId((prev) => (prev === articleId ? null : prev));
+        }, 2000);
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+  };
 
   const emptyForm: ArticleFormInput = {
     title: '',
@@ -76,6 +158,16 @@ export function ArticleCmsPanel({
   };
 
   const [form, setForm] = useState<ArticleFormInput>(emptyForm);
+
+  const statusCounts = useMemo(() => {
+    let published = 0;
+    let draft = 0;
+    for (const a of articles) {
+      if (a.status === 'published') published += 1;
+      else draft += 1;
+    }
+    return { all: articles.length, published, draft };
+  }, [articles]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -103,7 +195,7 @@ export function ArticleCmsPanel({
     setModalOpen(true);
   };
 
-  const openEdit = (a: Article) => {
+  const openEdit = (a: Article, initialMode: 'write' | 'html' | 'preview' = 'write') => {
     setEditingId(a.id);
     setForm({
       title: a.title,
@@ -125,7 +217,7 @@ export function ArticleCmsPanel({
     } else {
       setImageMode('url');
     }
-    setEditorMode('write');
+    setEditorMode(initialMode);
     setHtmlDraft('');
     setHtmlDirty(false);
     setPasteNotice('');
@@ -378,31 +470,68 @@ export function ArticleCmsPanel({
                 statusFilter === key ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
               }`}
             >
-              {label}
+              {label} <span className="font-mono tabular-nums opacity-75">({statusCounts[key]})</span>
             </button>
           ))}
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari judul atau penulis..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-          />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-64 lg:w-72">
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari judul atau penulis..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <div
+            className="inline-flex items-center p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start sm:self-auto shrink-0"
+            role="group"
+            aria-label="Pilihan tampilan katalog artikel"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+              title="Tampilan Tabel / List"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-[#0F2242] text-[#FACC15]'
+                  : 'text-[#334155] hover:text-[#0F172A]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Tabel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
+              title="Tampilan Grid / Kartu"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-[#0F2242] text-[#FACC15]'
+                  : 'text-[#334155] hover:text-[#0F172A]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Grid</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
-        {filtered.length === 0 ? (
-          <div className="py-16 text-center space-y-3 px-6">
-            <p className="font-serif text-xl text-[#0F2242]">Belum ada artikel</p>
-            <p className="text-sm text-[#64748B]">Mulai tulis artikel editorial pertama Anda menggunakan editor CMS.</p>
-          </div>
-        ) : (
+      {/* Article List / Grid */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-[#D9E1EC] py-16 text-center space-y-3 px-6">
+          <p className="font-serif text-xl text-[#0F2242]">Belum ada artikel</p>
+          <p className="text-sm text-[#64748B]">Mulai tulis artikel editorial pertama Anda menggunakan editor CMS.</p>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[#D9E1EC] text-left text-xs font-medium text-[#64748B] bg-[#F6F8FB]">
@@ -410,12 +539,16 @@ export function ArticleCmsPanel({
                 <th className="py-3 px-4">Kategori</th>
                 <th className="py-3 px-4">Penulis</th>
                 <th className="py-3 px-4">Terbit</th>
+                {canEdit && <th className="py-3 px-4">Link Artikel Admin</th>}
                 <th className="py-3 px-4">Status</th>
                 {canEdit && <th className="py-3 px-4 text-right">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F7]">
-              {filtered.map((a) => (
+              {filtered.map((a) => {
+                const linkMeta = getArticleLinkMeta(a);
+                const isCopied = copiedArticleId === a.id;
+                return (
                 <tr key={a.id} className="hover:bg-[#F6F8FB]">
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-3 min-w-[240px]">
@@ -423,7 +556,12 @@ export function ArticleCmsPanel({
                         <SafeImage src={a.imageUrl} alt={a.title} fallbackTitle={a.title} />
                       </div>
                       <div className="min-w-0">
-                        <p className="font-medium text-[#0F172A] truncate max-w-[280px]">{a.title}</p>
+                        <p className="font-medium text-[#0F172A] truncate max-w-[280px] flex items-center gap-1.5">
+                          <span className="truncate">{a.title}</span>
+                          {a.featured && (
+                            <Star className="w-3 h-3 text-[#EAB308] fill-[#EAB308] shrink-0" aria-label="Artikel pilihan" />
+                          )}
+                        </p>
                         <p className="text-xs text-[#64748B]">{a.readTimeMinutes} menit baca</p>
                       </div>
                     </div>
@@ -433,6 +571,48 @@ export function ArticleCmsPanel({
                   <td className="py-3 px-4 text-xs font-mono text-[#64748B] whitespace-nowrap">
                     {formatDateID(a.createdAt)}
                   </td>
+                  {canEdit && (
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        {linkMeta.isPublished ? (
+                          <a
+                            href={linkMeta.path}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={linkMeta.fullUrl}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span>Buka Link</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(a, 'preview')}
+                            title="Masih Draf — klik untuk pratinjau di editor"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#FEFCE8] border border-[#FDE047] text-[#854D0E] hover:bg-[#FEF08A] transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3 shrink-0" />
+                            <span>Pratinjau</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyArticleLink(a.id, linkMeta.fullUrl)}
+                          title={linkMeta.isPublished ? 'Salin link publik artikel' : 'Salin rencana link artikel'}
+                          aria-label={`Salin link artikel ${a.title}`}
+                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            isCopied
+                              ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#166534]'
+                              : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{isCopied ? 'Tersalin' : 'Salin'}</span>
+                        </button>
+                      </div>
+                    </td>
+                  )}
                   <td className="py-3 px-4 whitespace-nowrap">
                     {canEdit ? (
                       <button
@@ -495,11 +675,197 @@ export function ArticleCmsPanel({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((a) => {
+            const linkMeta = getArticleLinkMeta(a);
+            const isCopied = copiedArticleId === a.id;
+            return (
+              <article
+                key={a.id}
+                className="bg-white border border-[#D9E1EC] hover:border-[#94A3B8] flex flex-col overflow-hidden transition-colors"
+              >
+                {/* 16:9 Cover */}
+                <div className="relative aspect-[16/9] bg-[#0F2242] overflow-hidden border-b border-[#D9E1EC]">
+                  <SafeImage src={a.imageUrl} alt={a.title} fallbackTitle={a.title} />
+
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                    {a.featured && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-[#FACC15] text-[#0A1628]">
+                        <Star className="w-2.5 h-2.5 fill-[#0A1628]" />
+                        Pilihan
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-[#0F2242]/90 text-white border border-white/20">
+                      {a.readTimeMinutes} mnt baca
+                    </span>
+                  </div>
+
+                  <div className="absolute top-2.5 right-2.5">
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => void onToggleStatus(a)}
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide cursor-pointer transition-colors ${
+                          a.status === 'published'
+                            ? 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]'
+                            : 'bg-[#FEF08A] text-[#713F12] hover:bg-[#FDE047]'
+                        }`}
+                      >
+                        {a.status === 'published' ? 'Terbit' : 'Draf'}
+                      </button>
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                          a.status === 'published'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'bg-[#FEF08A] text-[#713F12]'
+                        }`}
+                      >
+                        {a.status === 'published' ? 'Terbit' : 'Draf'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Body */}
+                <div className="p-4 flex-1 flex flex-col gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-[#1D4ED8] truncate">{a.category}</span>
+                      <span className="text-[11px] font-mono text-[#64748B] shrink-0">
+                        {formatDateID(a.createdAt)}
+                      </span>
+                    </div>
+                    <h3 className="font-serif text-base font-semibold text-[#0F172A] leading-snug line-clamp-2">
+                      {a.title}
+                    </h3>
+                    <p className="text-xs text-[#64748B] line-clamp-2 leading-relaxed">{a.excerpt}</p>
+                    <p className="text-[11px] text-[#475569] truncate">
+                      Oleh <span className="font-medium text-[#0F172A]">{a.authorName}</span>
+                    </p>
+                  </div>
+
+                  {/* Admin Article Link Box */}
+                  {canEdit && (
+                    <div className="mt-auto bg-[#EFF6FF] border border-[#BFDBFE] p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#1E3A8A]">
+                          <Link2 className="w-3 h-3" />
+                          Link Artikel Admin
+                        </span>
+                        {!linkMeta.isPublished && (
+                          <span className="text-[10px] font-semibold text-[#854D0E]">Belum publik</span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-mono text-[#1E3A8A] truncate" title={linkMeta.fullUrl}>
+                        {linkMeta.displayPath}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {linkMeta.isPublished ? (
+                          <a
+                            href={linkMeta.path}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={linkMeta.fullUrl}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            Buka Link
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(a, 'preview')}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-[#FEFCE8] border border-[#FDE047] text-[#854D0E] hover:bg-[#FEF08A] transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3 shrink-0" />
+                            Pratinjau Draf
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyArticleLink(a.id, linkMeta.fullUrl)}
+                          title={linkMeta.isPublished ? 'Salin link publik artikel' : 'Salin rencana link artikel'}
+                          aria-label={`Salin link artikel ${a.title}`}
+                          className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            isCopied
+                              ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#166534]'
+                              : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{isCopied ? 'Tersalin' : 'Salin'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Footer */}
+                {canEdit && (
+                  <div className="px-4 py-2.5 bg-[#F6F8FB] border-t border-[#D9E1EC] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(a, 'preview')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:text-[#1D4ED8] hover:border-[#93C5FD] cursor-pointer transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Pratinjau
+                    </button>
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(a)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:text-[#1D4ED8] hover:border-[#93C5FD] cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      {confirmDeleteId === a.id ? (
+                        <div className="inline-flex items-center gap-1 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void onDelete(a.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="px-2 py-1.5 bg-[#B91C1C] text-white font-semibold cursor-pointer"
+                          >
+                            Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1.5 border border-[#CBD5E1] bg-white text-[#334155] cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(a.id)}
+                          aria-label={`Hapus ${a.title}`}
+                          className="p-1.5 border border-[#CBD5E1] bg-white text-[#64748B] hover:text-[#B91C1C] hover:border-[#FCA5A5] cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {/* Article CMS Editor Modal */}
       {modalOpen && (
