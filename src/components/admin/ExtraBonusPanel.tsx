@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -6,6 +6,9 @@ import {
   Download,
   ExternalLink,
   Gift,
+  LayoutGrid,
+  Link2,
+  List,
   Lock,
   Pencil,
   Plus,
@@ -87,12 +90,48 @@ export function ExtraBonusPanel({
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>(() => {
+    try {
+      const saved = window.localStorage.getItem('radena_cms_bonus_view_mode');
+      return saved === 'grid' ? 'grid' : 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('radena_cms_bonus_view_mode', viewMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [viewMode]);
 
   const stats = useMemo(() => {
     const active = bonuses.filter((b) => b.status === 'active').length;
+    const inactive = bonuses.length - active;
     const buyersOnly = bonuses.filter((b) => b.audience === 'buyers').length;
-    return { total: bonuses.length, active, buyersOnly };
+    return { total: bonuses.length, active, inactive, buyersOnly };
   }, [bonuses]);
+
+  const statusCounts = useMemo(
+    () => ({
+      all: stats.total,
+      active: stats.active,
+      inactive: stats.inactive,
+    }),
+    [stats]
+  );
+
+  const formatShortUrl = (url: string) => {
+    try {
+      const parsed = new URL(url);
+      const path = parsed.pathname === '/' ? '' : parsed.pathname;
+      return `${parsed.hostname}${path}`;
+    } catch {
+      return url;
+    }
+  };
 
   const filteredAdmin = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -179,11 +218,34 @@ export function ExtraBonusPanel({
 
   const handleCopy = async (id: string, url: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedId(id);
       window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2500);
     } catch {
-      // Clipboard optional
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setCopiedId(id);
+        window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2500);
+      } finally {
+        document.body.removeChild(ta);
+      }
     }
   };
 
@@ -271,7 +333,7 @@ export function ExtraBonusPanel({
           </div>
         </div>
 
-        {/* Filter & Search */}
+        {/* Filter, Search & View Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="inline-flex items-center gap-1 p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start">
             {(
@@ -291,127 +353,330 @@ export function ExtraBonusPanel({
                     : 'text-[#334155] hover:text-[#0F172A]'
                 }`}
               >
-                {item.label}
+                {item.label}{' '}
+                <span className="font-mono tabular-nums opacity-75">({statusCounts[item.key]})</span>
               </button>
             ))}
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari bonus atau kategori..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative w-full sm:w-64 lg:w-72">
+              <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari bonus atau kategori..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <div
+              className="inline-flex items-center p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start sm:self-auto shrink-0"
+              role="group"
+              aria-label="Pilihan tampilan extra bonus"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-pressed={viewMode === 'table'}
+                title="Tampilan Tabel / List"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-[#0F2242] text-[#FACC15]'
+                    : 'text-[#334155] hover:text-[#0F172A]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Tabel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-pressed={viewMode === 'grid'}
+                title="Tampilan Grid / Kartu"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-[#0F2242] text-[#FACC15]'
+                    : 'text-[#334155] hover:text-[#0F172A]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Grid</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Table */}
-        <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
-          {filteredAdmin.length === 0 ? (
-            <div className="py-16 text-center space-y-2 px-6">
-              <Gift className="w-7 h-7 text-[#94A3B8] mx-auto" />
-              <p className="font-serif text-xl text-[#0F2242]">Belum ada extra bonus</p>
-              <p className="text-sm text-[#64748B]">
-                Klik Tambah Bonus atau Muat 3 Contoh Bonus untuk menyiapkan hadiah tambahan bagi pelanggan Anda.
-              </p>
-            </div>
-          ) : (
+        {/* Bonus List / Grid */}
+        {filteredAdmin.length === 0 ? (
+          <div className="bg-white border border-[#D9E1EC] py-16 text-center space-y-2 px-6">
+            <Gift className="w-7 h-7 text-[#94A3B8] mx-auto" />
+            <p className="font-serif text-xl text-[#0F2242]">Belum ada extra bonus</p>
+            <p className="text-sm text-[#64748B]">
+              Klik Tambah Bonus atau Muat 3 Contoh Bonus untuk menyiapkan hadiah tambahan bagi pelanggan Anda.
+            </p>
+          </div>
+        ) : viewMode === 'table' ? (
+          <div className="bg-white border border-[#D9E1EC] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#D9E1EC] text-left text-xs font-medium text-[#64748B] bg-[#F6F8FB]">
                   <th className="py-3 px-4">Bonus</th>
                   <th className="py-3 px-4">Kategori</th>
                   <th className="py-3 px-4">Penerima</th>
+                  <th className="py-3 px-4">Link Akses</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EEF2F7]">
-                {filteredAdmin.map((b) => (
-                  <tr key={b.id} className="hover:bg-[#F6F8FB]">
-                    <td className="py-3 px-4 max-w-[300px]">
-                      <p className="font-medium text-[#0F172A] truncate">{b.title}</p>
-                      <a
-                        href={b.accessUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[11px] font-mono text-[#1D4ED8] hover:underline truncate block max-w-[260px]"
-                      >
-                        {b.accessUrl}
-                      </a>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#334155] whitespace-nowrap">{b.category}</td>
-                    <td className="py-3 px-4 text-xs whitespace-nowrap">
-                      <span
-                        className={`font-semibold ${
-                          b.audience === 'buyers' ? 'text-[#A16207]' : 'text-[#1D4ED8]'
-                        }`}
-                      >
-                        {b.audience === 'buyers' ? 'Khusus Pembeli' : 'Semua Anggota'}
+                {filteredAdmin.map((b) => {
+                  const isCopied = copiedId === b.id;
+                  return (
+                    <tr key={b.id} className="hover:bg-[#F6F8FB]">
+                      <td className="py-3 px-4 max-w-[300px]">
+                        <p className="font-medium text-[#0F172A] truncate">{b.title}</p>
+                        <p className="text-xs text-[#64748B] truncate">{b.description}</p>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#334155] whitespace-nowrap">{b.category}</td>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        <span
+                          className={`font-semibold ${
+                            b.audience === 'buyers' ? 'text-[#A16207]' : 'text-[#1D4ED8]'
+                          }`}
+                        >
+                          {b.audience === 'buyers' ? 'Khusus Pembeli' : 'Semua Anggota'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={b.accessUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={b.accessNote ? `${b.accessUrl}\nCatatan: ${b.accessNote}` : b.accessUrl}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span>Buka Link</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(b.id, b.accessUrl)}
+                            title="Salin link bonus"
+                            aria-label={`Salin link bonus ${b.title}`}
+                            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              isCopied
+                                ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#166534]'
+                                : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                            }`}
+                          >
+                            {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            <span>{isCopied ? 'Tersalin' : 'Salin'}</span>
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => void onToggleStatus(b)}
+                          className={`text-xs font-semibold underline-offset-4 hover:underline cursor-pointer ${
+                            b.status === 'active' ? 'text-[#15803D]' : 'text-[#64748B]'
+                          }`}
+                        >
+                          {b.status === 'active' ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(b)}
+                            aria-label={`Edit bonus ${b.title}`}
+                            className="p-1.5 text-[#334155] hover:text-[#1D4ED8] cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {confirmDeleteId === b.id ? (
+                            <div className="inline-flex items-center gap-1 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void onDeleteBonus(b.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="px-2 py-0.5 bg-[#B91C1C] text-white cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-0.5 border border-[#CBD5E1] text-[#334155] cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(b.id)}
+                              aria-label={`Hapus bonus ${b.title}`}
+                              className="p-1.5 text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredAdmin.map((b) => {
+              const isCopied = copiedId === b.id;
+              return (
+                <article
+                  key={b.id}
+                  className="bg-white border border-[#D9E1EC] hover:border-[#94A3B8] flex flex-col overflow-hidden transition-colors"
+                >
+                  <div className="p-4 flex-1 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1D4ED8] truncate">
+                        <Gift className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{b.category}</span>
                       </span>
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => void onToggleStatus(b)}
-                        className={`text-xs font-semibold underline-offset-4 hover:underline cursor-pointer ${
-                          b.status === 'active' ? 'text-[#15803D]' : 'text-[#64748B]'
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide cursor-pointer transition-colors shrink-0 ${
+                          b.status === 'active'
+                            ? 'bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] hover:bg-[#BBF7D0]'
+                            : 'bg-[#F1F5F9] text-[#64748B] border border-[#CBD5E1] hover:bg-[#E2E8F0]'
                         }`}
                       >
                         {b.status === 'active' ? 'Aktif' : 'Nonaktif'}
                       </button>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h3 className="font-serif text-base font-semibold text-[#0F172A] leading-snug line-clamp-2">
+                        {b.title}
+                      </h3>
+                      <p className="text-xs text-[#475569] line-clamp-3 leading-relaxed">
+                        {b.description}
+                      </p>
+                    </div>
+
+                    <div className="text-[11px] flex items-center gap-1.5">
+                      {b.audience === 'buyers' ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#A16207]">
+                          <Lock className="w-3 h-3" />
+                          Khusus Pembeli
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#1D4ED8]">
+                          <Unlock className="w-3 h-3" />
+                          Semua Anggota
+                        </span>
+                      )}
+                    </div>
+
+                    {b.accessNote && (
+                      <p className="text-[11px] text-[#64748B] bg-[#F8FAFC] border border-[#EEF2F7] px-2.5 py-2 line-clamp-2">
+                        Catatan: {b.accessNote}
+                      </p>
+                    )}
+
+                    {/* Access Link Box */}
+                    <div className="mt-auto bg-[#EFF6FF] border border-[#BFDBFE] p-2.5 space-y-2">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#1E3A8A]">
+                        <Link2 className="w-3 h-3" />
+                        Link Akses Bonus
+                      </span>
+                      <p className="text-[11px] font-mono text-[#1E3A8A] truncate" title={b.accessUrl}>
+                        {formatShortUrl(b.accessUrl)}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <a
+                          href={b.accessUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={b.accessUrl}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          Buka Link
+                        </a>
                         <button
                           type="button"
-                          onClick={() => openEdit(b)}
-                          aria-label={`Edit bonus ${b.title}`}
-                          className="p-1.5 text-[#334155] hover:text-[#1D4ED8] cursor-pointer"
+                          onClick={() => void handleCopy(b.id, b.accessUrl)}
+                          title="Salin link bonus"
+                          aria-label={`Salin link bonus ${b.title}`}
+                          className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            isCopied
+                              ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#166534]'
+                              : 'bg-white border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] hover:text-[#0F172A]'
+                          }`}
                         >
-                          <Pencil className="w-4 h-4" />
+                          {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{isCopied ? 'Tersalin' : 'Salin'}</span>
                         </button>
-                        {confirmDeleteId === b.id ? (
-                          <div className="inline-flex items-center gap-1 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void onDeleteBonus(b.id);
-                                setConfirmDeleteId(null);
-                              }}
-                              className="px-2 py-0.5 bg-[#B91C1C] text-white cursor-pointer"
-                            >
-                              Hapus
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-0.5 border border-[#CBD5E1] text-[#334155] cursor-pointer"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(b.id)}
-                            aria-label={`Hapus bonus ${b.title}`}
-                            className="p-1.5 text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+                    </div>
+                  </div>
+
+                  {/* Card Footer */}
+                  <div className="px-4 py-2.5 bg-[#F6F8FB] border-t border-[#D9E1EC] flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(b)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#334155] hover:text-[#1D4ED8] hover:border-[#93C5FD] cursor-pointer transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    {confirmDeleteId === b.id ? (
+                      <div className="inline-flex items-center gap-1 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onDeleteBonus(b.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2 py-1.5 bg-[#B91C1C] text-white font-semibold cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1.5 border border-[#CBD5E1] bg-white text-[#334155] cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(b.id)}
+                        aria-label={`Hapus bonus ${b.title}`}
+                        className="p-1.5 border border-[#CBD5E1] bg-white text-[#64748B] hover:text-[#B91C1C] hover:border-[#FCA5A5] cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
 
         {/* Create/Edit Modal */}
         {modalOpen && (
