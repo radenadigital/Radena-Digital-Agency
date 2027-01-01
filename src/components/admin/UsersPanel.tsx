@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { CustomerSegment, Order, UserProfile, UserRole } from '../../types/cms';
+import { ChevronLeft, ChevronRight, Download, Eye, Megaphone, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import type { Coupon, CustomerSegment, Order, Product, UserProfile, UserRole } from '../../types/cms';
 import {
   CUSTOMER_SEGMENT_COLORS,
   ORDER_STATUS_COLORS,
@@ -12,6 +12,7 @@ import {
   formatIDR,
 } from '../../lib/formatters';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../lib/firebase';
+import { ProspectPromoPanel } from './ProspectPromoPanel';
 
 export interface CustomerFormInput {
   displayName: string;
@@ -42,8 +43,11 @@ export interface CustomerSummaryRow {
 interface UsersPanelProps {
   users: UserProfile[];
   orders: Order[];
+  products: Product[];
+  coupons: Coupon[];
   currentUserId: string;
   isAdmin: boolean;
+  onNotify: (text: string, tone?: 'success' | 'error') => void;
   onUpdateRole: (userId: string, role: UserRole) => Promise<void>;
   onToggleStatus: (user: UserProfile) => Promise<void>;
   onAddUser: (displayName: string, email: string, role: UserRole) => Promise<void>;
@@ -186,8 +190,11 @@ function PaginationBar({
 export function UsersPanel({
   users,
   orders,
+  products,
+  coupons,
   currentUserId,
   isAdmin,
+  onNotify,
   onUpdateRole,
   onToggleStatus,
   onAddUser,
@@ -195,7 +202,14 @@ export function UsersPanel({
   onSaveCustomer,
   onExportCustomersCsv,
 }: UsersPanelProps) {
-  const [subTab, setSubTab] = useState<'customers' | 'team'>('customers');
+  const [subTab, setSubTab] = useState<'customers' | 'promo' | 'team'>('customers');
+  const [promoPreselectEmail, setPromoPreselectEmail] = useState<string | null>(null);
+
+  const openPromoForEmail = (email: string) => {
+    setPromoPreselectEmail(email);
+    setDetailCustomer(null);
+    setSubTab('promo');
+  };
 
   // Team filter state
   const [search, setSearch] = useState('');
@@ -493,7 +507,7 @@ export function UsersPanel({
       </div>
 
       {/* Primary View Switcher */}
-      <div className="inline-flex items-center p-1 bg-[#EEF2F7] border border-[#D9E1EC]">
+      <div className="flex flex-wrap items-center p-1 bg-[#EEF2F7] border border-[#D9E1EC] self-start w-fit">
         <button
           type="button"
           onClick={() => setSubTab('customers')}
@@ -502,6 +516,16 @@ export function UsersPanel({
           }`}
         >
           Pelanggan ({allCustomers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('promo')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            subTab === 'promo' ? 'bg-[#0F2242] text-[#FACC15]' : 'text-[#334155] hover:text-[#0F172A]'
+          }`}
+        >
+          <Megaphone className="w-3.5 h-3.5" />
+          Prospek &amp; Promosi
         </button>
         <button
           type="button"
@@ -632,6 +656,15 @@ export function UsersPanel({
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => openPromoForEmail(c.email)}
+                            title={`Kirim promosi ke ${c.displayName}`}
+                            aria-label={`Promosi untuk ${c.displayName}`}
+                            className="p-1.5 text-[#B91C1C] hover:text-[#991B1B] cursor-pointer"
+                          >
+                            <Megaphone className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setDetailCustomer(c)}
                             aria-label={`Lihat detail ${c.displayName}`}
                             className="p-1.5 text-[#1D4ED8] hover:text-[#0F2242] cursor-pointer"
@@ -676,6 +709,19 @@ export function UsersPanel({
             onPageSizeChange={setCustPageSize}
           />
         </div>
+      )}
+
+      {/* ==================== PROSPEK & PROMOSI TAB ==================== */}
+      {subTab === 'promo' && (
+        <ProspectPromoPanel
+          users={users}
+          orders={orders}
+          products={products}
+          coupons={coupons}
+          preselectedEmail={promoPreselectEmail}
+          onClearPreselected={() => setPromoPreselectEmail(null)}
+          onNotify={onNotify}
+        />
       )}
 
       {/* ==================== TIM & HAK AKSES TAB ==================== */}
@@ -922,8 +968,16 @@ export function UsersPanel({
               </div>
             </div>
 
-            {isAdmin && (
-              <div className="p-5 bg-white border-t border-[#D9E1EC] flex justify-end gap-3">
+            <div className="p-5 bg-white border-t border-[#D9E1EC] flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => openPromoForEmail(detailCustomer.email)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                Kirim Promosi
+              </button>
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => openEditCustomer(detailCustomer)}
@@ -931,8 +985,8 @@ export function UsersPanel({
                 >
                   {detailCustomer.isSavedInDirectory ? 'Edit Profil Pelanggan' : 'Simpan ke Direktori Pelanggan'}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </aside>
         </div>
       )}

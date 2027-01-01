@@ -736,8 +736,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <UsersPanel
               users={props.users}
               orders={props.orders}
+              products={props.products}
+              coupons={props.coupons}
               currentUserId={props.user.uid}
               isAdmin={props.isAdmin}
+              onNotify={props.onNotify}
               onUpdateRole={props.onUpdateUserRole}
               onToggleStatus={props.onToggleUserStatus}
               onAddUser={props.onAddUser}
