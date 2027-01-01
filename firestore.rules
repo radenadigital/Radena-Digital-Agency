@@ -516,8 +516,16 @@ service cloud.firestore {
     }
 
     match /productAccess/{productId} {
-      // Paid digital delivery URLs restricted exclusively to verified Admin/Editor
-      allow get: if isValidId(productId) && isEditorOrAdmin();
+      // Paid digital delivery URLs restricted exclusively to verified Admin/Editor.
+      // Free (Rp 0) published products may be fetched individually by signed-in members.
+      allow get: if isValidId(productId) && (
+        isEditorOrAdmin() || (
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/products/$(productId)) &&
+          get(/databases/$(database)/documents/products/$(productId)).data.status == 'published' &&
+          get(/databases/$(database)/documents/products/$(productId)).data.price == 0
+        )
+      );
       allow list: if isEditorOrAdmin();
       allow create, update: if isSignedIn() && isVerified() && isValidId(productId) &&
         isValidProductAccess(incoming()) &&

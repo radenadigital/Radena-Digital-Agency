@@ -18,6 +18,7 @@ import {
   ORDER_STATUS_LABELS,
   buildWhatsAppUrl,
   formatDateID,
+  formatIDR,
   isSafeExternalHttpsUrl,
 } from '../../lib/formatters';
 import { SafeImage } from '../common/SafeImage';
@@ -26,6 +27,7 @@ interface ProductAccessPanelProps {
   orders: Order[];
   catalogProducts: Product[];
   productAccessMap: Record<string, ProductAccess>;
+  freeProductAccessMap?: Record<string, ProductAccess>;
   users: UserProfile[];
   settings: SiteSettings;
   isAdmin: boolean;
@@ -40,6 +42,7 @@ export function ProductAccessPanel({
   orders,
   catalogProducts,
   productAccessMap,
+  freeProductAccessMap = {},
   users,
   settings,
   isAdmin,
@@ -77,6 +80,16 @@ export function ProductAccessPanel({
   const unlockedOrders = useMemo(
     () => orders.filter((o) => o.status === 'paid' || o.status === 'completed'),
     [orders]
+  );
+
+  const paidUnlockedOrders = useMemo(
+    () => unlockedOrders.filter((o) => o.totalAmount > 0),
+    [unlockedOrders]
+  );
+
+  const freeProducts = useMemo(
+    () => catalogProducts.filter((p) => p.status === 'published' && p.price === 0),
+    [catalogProducts]
   );
 
   const pendingOrders = useMemo(
@@ -476,19 +489,18 @@ export function ProductAccessPanel({
     );
   }
 
-  // --- CUSTOMER / MEMBER VIEW: Clean personal library of unlocked digital products ---
-  const readyCount = unlockedOrders.filter(hasValidDelivery).length;
-  const waitingLinkCount = unlockedOrders.length - readyCount;
+  // --- CUSTOMER / MEMBER VIEW: Free (Rp 0) member library + Paid unlocked digital products ---
+  const paidReadyCount = paidUnlockedOrders.filter(hasValidDelivery).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
             Akses Produk Digital Saya
           </h2>
           <p className="text-sm text-[#64748B] mt-1">
-            Semua e-book, e-course, dan tools yang telah berstatus Dibayar atau Selesai tersedia di sini.
+            Produk gratis (Rp 0) terbuka otomatis untuk member terdaftar. Produk &amp; file berbayar hanya terbuka setelah pembayaran dikonfirmasi admin.
           </p>
         </div>
         <button
@@ -504,12 +516,16 @@ export function ProductAccessPanel({
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Produk Siap Diakses</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#15803D] mt-1">{readyCount}</p>
+          <p className="text-[11px] sm:text-xs text-[#64748B]">Produk Gratis (Rp 0)</p>
+          <p className="font-mono text-2xl font-semibold tabular-nums text-[#15803D] mt-1">
+            {freeProducts.length}
+          </p>
         </div>
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#64748B]">Menunggu Tautan</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#A16207] mt-1">{waitingLinkCount}</p>
+          <p className="text-[11px] sm:text-xs text-[#64748B]">Berbayar Siap Dibuka</p>
+          <p className="font-mono text-2xl font-semibold tabular-nums text-[#1D4ED8] mt-1">
+            {paidReadyCount}
+          </p>
         </div>
         <div className="bg-white border border-[#D9E1EC] p-4 sm:p-5">
           <p className="text-[11px] sm:text-xs text-[#64748B]">Menunggu Bayar</p>
@@ -519,122 +535,264 @@ export function ProductAccessPanel({
         </div>
       </div>
 
-      {/* Unlocked Products Library Grid */}
-      {unlockedOrders.length === 0 ? (
-        <div className="bg-white border border-[#D9E1EC] py-16 px-6 text-center space-y-3">
-          <KeyRound className="w-8 h-8 text-[#94A3B8] mx-auto" />
-          <p className="font-serif text-xl text-[#0F2242]">Belum ada akses produk yang terbuka</p>
-          <p className="text-sm text-[#64748B] max-w-md mx-auto leading-relaxed">
-            Akses e-book, e-course, dan tools akan muncul otomatis di halaman ini setelah pembayaran Anda diverifikasi oleh admin.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenCatalog}
-            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors cursor-pointer"
-          >
-            Lihat Katalog Produk
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {unlockedOrders.map((order) => {
-            const product = productById[order.productId];
-            const hasUrl = hasValidDelivery(order);
-            const requestAccessWa = buildWhatsAppUrl(
-              settings.whatsappNumber,
-              `Halo Admin Radena Digital, pesanan saya sudah ${ORDER_STATUS_LABELS[order.status]} namun tautan akses belum muncul.\n\nKode: ${order.orderCode}\nProduk: ${order.productTitle}\nNama: ${order.customerName}`
-            );
+      {/* Free Member Products (Rp 0) */}
+      {freeProducts.length > 0 && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[#D9E1EC] pb-3">
+            <div>
+              <h3 className="font-serif text-xl font-semibold text-[#0F2242]">
+                Produk Gratis Member (Rp 0)
+              </h3>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Terbuka otomatis khusus pendaftar akun gratis Radena Digital.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 text-[11px] font-bold bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">
+              {freeProducts.length} Tersedia Gratis
+            </span>
+          </div>
 
-            return (
-              <article
-                key={order.id}
-                className="bg-white border border-[#D9E1EC] flex flex-col overflow-hidden"
-              >
-                <div className="flex gap-4 p-5 border-b border-[#EEF2F7]">
-                  <div className="w-24 h-20 shrink-0 bg-[#0F2242] overflow-hidden">
-                    <SafeImage
-                      src={product?.imageUrl || ''}
-                      alt={order.productTitle}
-                      fallbackTitle={order.productTitle}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="text-xs font-medium text-[#1D4ED8]">{order.category}</p>
-                    <h3 className="font-serif text-lg font-semibold text-[#0F172A] leading-snug line-clamp-2">
-                      {order.productTitle}
-                    </h3>
-                    <p className="text-[11px] font-mono text-[#64748B]">
-                      {order.orderCode} · {formatDateID(order.createdAt)} ·{' '}
-                      <span className={`font-semibold ${ORDER_STATUS_COLORS[order.status]}`}>
-                        {ORDER_STATUS_LABELS[order.status]}
-                      </span>
-                    </p>
-                  </div>
-                </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {freeProducts.map((product) => {
+              const freeAccess = freeProductAccessMap[product.id];
+              const freeUrl = freeAccess?.accessUrl || '';
+              const hasFreeUrl = Boolean(freeUrl && freeUrl.startsWith('https://'));
+              const copyKey = `free-${product.id}`;
+              const requestFreeWa = buildWhatsAppUrl(
+                settings.whatsappNumber,
+                `Halo Admin Radena Digital, saya member terdaftar ingin meminta tautan akses produk gratis (Rp 0):\n\nProduk: ${product.title}`
+              );
 
-                <div className="p-5 flex-1 flex flex-col justify-between gap-4 bg-[#F6F8FB]">
-                  {hasUrl ? (
-                    <>
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-semibold text-[#15803D]">Akses Digital Aktif</p>
-                        {order.deliveryNote && (
-                          <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">
-                            {order.deliveryNote}
-                          </p>
+              return (
+                <article
+                  key={product.id}
+                  className="bg-white border border-[#BBF7D0] flex flex-col overflow-hidden"
+                >
+                  <div className="flex gap-4 p-5 border-b border-[#DCFCE7]">
+                    <div className="w-24 h-20 shrink-0 bg-[#0F2242] overflow-hidden">
+                      <SafeImage
+                        src={product.imageUrl || ''}
+                        alt={product.title}
+                        fallbackTitle={product.title}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-[#1D4ED8]">{product.category}</span>
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#15803D] text-white">
+                          Gratis Member
+                        </span>
+                      </div>
+                      <h4 className="font-serif text-lg font-semibold text-[#0F172A] leading-snug line-clamp-2">
+                        {product.title}
+                      </h4>
+                      <div className="flex items-baseline gap-2 text-xs font-mono tabular-nums">
+                        <span className="font-semibold text-[#15803D]">{formatIDR(0)}</span>
+                        {product.comparePrice && product.comparePrice > 0 && (
+                          <span className="text-[#64748B] line-through">
+                            {formatIDR(product.comparePrice)}
+                          </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <a
-                          href={order.deliveryUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          Buka / Unduh Produk
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyUrl(order.id, order.deliveryUrl!)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:bg-[#EEF2F7] transition-colors cursor-pointer"
-                        >
-                          {copiedId === order.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                    </div>
+                  </div>
+
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-4 bg-[#F0FDF4]/50">
+                    {hasFreeUrl ? (
+                      <>
+                        <div className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[#15803D]">
+                            Akses Gratis Siap Digunakan
+                          </p>
+                          {freeAccess?.accessNote ? (
+                            <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">
+                              {freeAccess.accessNote}
+                            </p>
                           ) : (
-                            <Copy className="w-3.5 h-3.5" />
+                            <p className="text-xs text-[#475569] leading-relaxed">
+                              {product.shortDesc}
+                            </p>
                           )}
-                          {copiedId === order.id ? 'Tersalin' : 'Salin Link'}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-xs text-[#713F12] bg-[#FEFCE8] border border-[#FDE047] p-3 leading-relaxed">
-                        Pembayaran Anda sudah terkonfirmasi, namun tautan akses sedang disiapkan oleh admin.
-                      </p>
-                      {requestAccessWa && (
-                        <a
-                          href={requestAccessWa}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          Minta Akses via WhatsApp Admin
-                        </a>
-                      )}
-                    </>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <a
+                            href={freeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Buka / Gunakan Tool
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyUrl(copyKey, freeUrl)}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:bg-[#EEF2F7] transition-colors cursor-pointer"
+                          >
+                            {copiedId === copyKey ? (
+                              <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedId === copyKey ? 'Tersalin' : 'Salin Link'}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-[#713F12] bg-[#FEFCE8] border border-[#FDE047] p-3 leading-relaxed">
+                          Tautan akses untuk produk gratis ini sedang disiapkan oleh admin.
+                        </p>
+                        {requestFreeWa && (
+                          <a
+                            href={requestFreeWa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Minta Link Gratis via WA Admin
+                          </a>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Unlocked Bonus: Pustaka Prompt AI Premium */}
-      {unlockedOrders.length > 0 && (
+      {/* Paid Unlocked Products Library Grid */}
+      <div className="space-y-4">
+        <div className="border-b border-[#D9E1EC] pb-3">
+          <h3 className="font-serif text-xl font-semibold text-[#0F2242]">
+            Akses Produk Berbayar Saya
+          </h3>
+          <p className="text-xs text-[#64748B] mt-0.5">
+            Hanya terbuka untuk produk berbayar yang sudah berstatus Dibayar atau Selesai.
+          </p>
+        </div>
+
+        {paidUnlockedOrders.length === 0 ? (
+          <div className="bg-white border border-[#D9E1EC] py-14 px-6 text-center space-y-3">
+            <KeyRound className="w-8 h-8 text-[#94A3B8] mx-auto" />
+            <p className="font-serif text-xl text-[#0F2242]">
+              Belum ada akses produk berbayar yang terbuka
+            </p>
+            <p className="text-sm text-[#64748B] max-w-md mx-auto leading-relaxed">
+              File, produk, dan kelas berbayar tetap terkunci untuk akun gratis. Beli minimal 1 produk berbayar untuk membuka aksesnya secara otomatis setelah diverifikasi admin.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors cursor-pointer"
+            >
+              Lihat Katalog Produk
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {paidUnlockedOrders.map((order) => {
+              const product = productById[order.productId];
+              const hasUrl = hasValidDelivery(order);
+              const requestAccessWa = buildWhatsAppUrl(
+                settings.whatsappNumber,
+                `Halo Admin Radena Digital, pesanan saya sudah ${ORDER_STATUS_LABELS[order.status]} namun tautan akses belum muncul.\n\nKode: ${order.orderCode}\nProduk: ${order.productTitle}\nNama: ${order.customerName}`
+              );
+
+              return (
+                <article
+                  key={order.id}
+                  className="bg-white border border-[#D9E1EC] flex flex-col overflow-hidden"
+                >
+                  <div className="flex gap-4 p-5 border-b border-[#EEF2F7]">
+                    <div className="w-24 h-20 shrink-0 bg-[#0F2242] overflow-hidden">
+                      <SafeImage
+                        src={product?.imageUrl || ''}
+                        alt={order.productTitle}
+                        fallbackTitle={order.productTitle}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-medium text-[#1D4ED8]">{order.category}</p>
+                      <h4 className="font-serif text-lg font-semibold text-[#0F172A] leading-snug line-clamp-2">
+                        {order.productTitle}
+                      </h4>
+                      <p className="text-[11px] font-mono text-[#64748B]">
+                        {order.orderCode} · {formatDateID(order.createdAt)} ·{' '}
+                        <span className={`font-semibold ${ORDER_STATUS_COLORS[order.status]}`}>
+                          {ORDER_STATUS_LABELS[order.status]}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-4 bg-[#F6F8FB]">
+                    {hasUrl ? (
+                      <>
+                        <div className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[#15803D]">Akses Digital Aktif</p>
+                          {order.deliveryNote && (
+                            <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">
+                              {order.deliveryNote}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <a
+                            href={order.deliveryUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Buka / Unduh Produk
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyUrl(order.id, order.deliveryUrl!)}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-[#CBD5E1] bg-white text-[#0F2242] hover:bg-[#EEF2F7] transition-colors cursor-pointer"
+                          >
+                            {copiedId === order.id ? (
+                              <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedId === order.id ? 'Tersalin' : 'Salin Link'}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-[#713F12] bg-[#FEFCE8] border border-[#FDE047] p-3 leading-relaxed">
+                          Pembayaran Anda sudah terkonfirmasi, namun tautan akses sedang disiapkan oleh admin.
+                        </p>
+                        {requestAccessWa && (
+                          <a
+                            href={requestAccessWa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Minta Akses via WhatsApp Admin
+                          </a>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Unlocked Bonus: Pustaka Prompt AI Premium (STRICTLY paid customers only) */}
+      {paidUnlockedOrders.length > 0 && (
         <div className="bg-[#0F2242] text-white border border-[#2563EB]/40 overflow-hidden">
           <div className="triad-rule w-full" aria-hidden="true" />
           <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

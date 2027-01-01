@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, Heart, MessageCircle, Minus, Plus, Share2, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Heart,
+  MessageCircle,
+  Minus,
+  Plus,
+  Share2,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import type { Product } from '../../types/cms';
-import { buildWhatsAppUrl, formatIDR } from '../../lib/formatters';
+import { buildWhatsAppUrl, formatIDR, isSafeExternalHttpsUrl } from '../../lib/formatters';
 import { WISHLIST_EVENT, getWishlistProductIds, toggleWishlistProduct } from '../../lib/productWishlist';
 import { SafeImage } from '../common/SafeImage';
 
@@ -10,12 +22,16 @@ interface ProductDetailModalProps {
   relatedProducts?: Product[];
   whatsappNumber?: string;
   userId?: string;
+  freeAccessUrl?: string;
+  freeAccessNote?: string;
   isOwned?: boolean;
   isPending?: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number) => void;
   onSelectProduct?: (product: Product) => void;
   onOpenAccess?: () => void;
+  onOpenRegister?: () => void;
+  onSignIn?: () => Promise<void>;
   onViewMyOrders?: () => void;
 }
 
@@ -24,12 +40,16 @@ export function ProductDetailModal({
   relatedProducts = [],
   whatsappNumber,
   userId,
+  freeAccessUrl,
+  freeAccessNote,
   isOwned = false,
   isPending = false,
   onClose,
   onAddToCart,
   onSelectProduct,
   onOpenAccess,
+  onOpenRegister,
+  onSignIn,
   onViewMyOrders,
 }: ProductDetailModalProps) {
   const [qty, setQty] = useState(1);
@@ -49,6 +69,12 @@ export function ProductDetailModal({
   }, [userId]);
 
   if (!product) return null;
+
+  const isFreeProduct = product.price === 0;
+  const safeFreeUrl =
+    isFreeProduct && freeAccessUrl && isSafeExternalHttpsUrl(freeAccessUrl)
+      ? freeAccessUrl.trim()
+      : '';
 
   const discountPct =
     product.comparePrice && product.comparePrice > product.price
@@ -112,16 +138,22 @@ export function ProductDetailModal({
 
         <div className="relative bg-[#0F2242] aspect-[4/3] md:aspect-auto md:h-full">
           <SafeImage src={product.imageUrl} alt={product.title} fallbackTitle={product.title} />
-          {isOwned && (
+          {isOwned && !isFreeProduct && (
             <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold bg-[#15803D] text-white shadow-sm">
               <CheckCircle2 className="w-3.5 h-3.5" />
               Sudah Dimiliki
             </span>
           )}
-          {isPending && (
+          {isPending && !isFreeProduct && (
             <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold bg-[#FACC15] text-[#0F172A] shadow-sm">
               <Clock className="w-3.5 h-3.5" />
               Menunggu Pembayaran
+            </span>
+          )}
+          {isFreeProduct && (
+            <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold bg-[#15803D] text-white shadow-sm">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Gratis Member
             </span>
           )}
         </div>
@@ -141,15 +173,24 @@ export function ProductDetailModal({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D9E1EC]">
               <div className="flex flex-wrap items-baseline gap-2.5">
-                <span className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]">
+                <span
+                  className={`font-mono text-2xl font-semibold tabular-nums ${
+                    isFreeProduct ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                  }`}
+                >
                   {formatIDR(product.price)}
                 </span>
+                {isFreeProduct && (
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">
+                    Gratis Member
+                  </span>
+                )}
                 {product.comparePrice && product.comparePrice > product.price && (
                   <>
                     <span className="font-mono text-sm tabular-nums text-[#64748B] line-through">
                       {formatIDR(product.comparePrice)}
                     </span>
-                    {discountPct >= 1 && (
+                    {!isFreeProduct && discountPct >= 1 && (
                       <span className="px-1.5 py-0.5 text-[11px] font-bold font-mono bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
                         Hemat {discountPct}%
                       </span>
@@ -234,48 +275,124 @@ export function ProductDetailModal({
             )}
 
             <div className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">{product.description}</div>
-            {product.hasAccessLink && (
-              <p className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 leading-relaxed">
-                Produk ini menyertakan tautan akses atau unduh digital khusus yang terbuka di Dashboard &amp; WhatsApp setelah pembayaran dikonfirmasi.
-              </p>
+            {isFreeProduct ? (
+              <div className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-3.5 py-2.5 space-y-1 leading-relaxed">
+                <p className="font-semibold text-[#15803D]">
+                  Gratis untuk pendaftar akun Daftar Gratis Radena Digital
+                </p>
+                <p>
+                  {freeAccessNote?.trim()
+                    ? freeAccessNote.trim()
+                    : 'Produk Rp 0 terbuka otomatis setelah Anda masuk dengan akun Google. Produk, file, dan kelas berbayar tetap terkunci hingga Anda melakukan pembelian.'}
+                </p>
+              </div>
+            ) : (
+              product.hasAccessLink && (
+                <p className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 leading-relaxed">
+                  Produk ini menyertakan tautan akses atau unduh digital khusus yang terbuka di Dashboard &amp; WhatsApp setelah pembayaran dikonfirmasi.
+                </p>
+              )
             )}
           </div>
 
           <div className="pt-4 border-t border-[#D9E1EC] space-y-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="inline-flex items-center border border-[#CBD5E1] bg-white">
+            {isFreeProduct ? (
+              userId ? (
+                <div className="space-y-2.5">
+                  {safeFreeUrl ? (
+                    <a
+                      href={safeFreeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors min-h-[42px]"
+                    >
+                      <ExternalLink className="w-4 h-4 shrink-0" />
+                      Buka Akses Gratis
+                    </a>
+                  ) : (
+                    <div className="bg-[#FEFCE8] border border-[#FDE047] px-3.5 py-2.5 text-xs text-[#713F12]">
+                      Tautan akses produk gratis ini sedang disiapkan admin atau dapat dicek melalui Dashboard Akses Produk.
+                    </div>
+                  )}
+                  {onOpenAccess && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAccess();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold border border-[#0F2242] bg-white text-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15] transition-colors cursor-pointer"
+                    >
+                      Lihat di Dashboard Akses Produk
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      if (onOpenRegister) {
+                        onOpenRegister();
+                      } else if (onSignIn) {
+                        void onSignIn();
+                      }
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors cursor-pointer min-h-[42px]"
+                  >
+                    <UserPlus className="w-4 h-4 shrink-0" />
+                    Daftar Gratis untuk Akses
+                  </button>
+                  {onSignIn && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSignIn();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold border border-[#0F2242] bg-white text-[#0F2242] hover:bg-[#0F2242] hover:text-[#FACC15] transition-colors cursor-pointer"
+                    >
+                      Sudah Daftar? Masuk dengan Google
+                    </button>
+                  )}
+                </div>
+              )
+            ) : (
+              <div className="flex items-center justify-between gap-4">
+                <div className="inline-flex items-center border border-[#CBD5E1] bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                    aria-label="Kurangi jumlah"
+                    className="w-10 h-10 flex items-center justify-center text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="w-10 text-center text-sm font-mono tabular-nums">{qty}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQty((q) => Math.min(Math.max(1, product.stock), q + 1))}
+                    aria-label="Tambah jumlah"
+                    className="w-10 h-10 flex items-center justify-center text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
-                  aria-label="Kurangi jumlah"
-                  className="w-10 h-10 flex items-center justify-center text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                  disabled={product.stock <= 0}
+                  onClick={() => {
+                    onAddToCart(product, qty);
+                    setQty(1);
+                    onClose();
+                  }}
+                  className="flex-1 py-2.5 px-5 text-sm font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 transition-colors cursor-pointer min-h-[42px]"
                 >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <span className="w-10 text-center text-sm font-mono tabular-nums">{qty}</span>
-                <button
-                  type="button"
-                  onClick={() => setQty((q) => Math.min(Math.max(1, product.stock), q + 1))}
-                  aria-label="Tambah jumlah"
-                  className="w-10 h-10 flex items-center justify-center text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
+                  {isOwned || isPending ? 'Pesan Lagi ke Keranjang' : 'Tambah ke Keranjang'}
                 </button>
               </div>
-
-              <button
-                type="button"
-                disabled={product.stock <= 0}
-                onClick={() => {
-                  onAddToCart(product, qty);
-                  setQty(1);
-                  onClose();
-                }}
-                className="flex-1 py-2.5 px-5 text-sm font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 transition-colors cursor-pointer min-h-[42px]"
-              >
-                {isOwned || isPending ? 'Pesan Lagi ke Keranjang' : 'Tambah ke Keranjang'}
-              </button>
-            </div>
+            )}
             {waInquiryUrl && (
               <a
                 href={waInquiryUrl}

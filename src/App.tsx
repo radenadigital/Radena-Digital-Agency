@@ -233,6 +233,7 @@ export function RadenaApp() {
   const [publicArticles, setPublicArticles] = useState<Article[]>([]);
   const [adminProducts, setAdminProducts] = useState<Product[]>([]);
   const [productAccessMap, setProductAccessMap] = useState<Record<string, ProductAccess>>({});
+  const [freeProductAccessMap, setFreeProductAccessMap] = useState<Record<string, ProductAccess>>({});
   const [adminCourses, setAdminCourses] = useState<Course[]>([]);
   const [coursePrivateMap, setCoursePrivateMap] = useState<Record<string, CoursePrivate>>({});
   const [adminArticles, setAdminArticles] = useState<Article[]>([]);
@@ -279,7 +280,10 @@ export function RadenaApp() {
   const isAdmin = isBootstrappedAdmin || isAdminSentinel || userRole === 'admin';
   const canEditCms = isAdmin || userRole === 'editor';
   const hasPaidOrder = orders.some(
-    (o) => (!user || o.buyerUid === user.uid) && (o.status === 'paid' || o.status === 'completed')
+    (o) =>
+      (!user || o.buyerUid === user.uid) &&
+      (o.status === 'paid' || o.status === 'completed') &&
+      o.totalAmount > 0
   );
   const hasCourseAccess = canEditCms || courseAccessGranted || hasPaidOrder;
 
@@ -289,7 +293,7 @@ export function RadenaApp() {
     if (!user) return { ownedProductIds: owned, pendingProductIds: pending };
     for (const o of orders) {
       if (o.buyerUid !== user.uid || !o.productId) continue;
-      if (o.status === 'paid' || o.status === 'completed') {
+      if ((o.status === 'paid' || o.status === 'completed') && o.totalAmount > 0) {
         owned.add(o.productId);
       } else if (o.status === 'pending') {
         pending.add(o.productId);
@@ -517,6 +521,7 @@ export function RadenaApp() {
         setCourseAccessGranted(false);
         setAdminProducts([]);
         setProductAccessMap({});
+        setFreeProductAccessMap({});
         setAdminCourses([]);
         setCoursePrivateMap({});
         setAdminArticles([]);
@@ -574,6 +579,42 @@ export function RadenaApp() {
 
     return () => unsub();
   }, [fetchAdminData, fetchPublicData]);
+
+  // Load individual productAccess docs ONLY for published free (Rp 0) products when signed in as non-admin member
+  useEffect(() => {
+    if (!user || canEditCms) {
+      setFreeProductAccessMap({});
+      return;
+    }
+    const freeProducts = publicProducts
+      .filter((p) => p.status === 'published' && p.price === 0 && /^[a-zA-Z0-9_-]{1,128}$/.test(p.id))
+      .slice(0, 30);
+    if (freeProducts.length === 0) {
+      setFreeProductAccessMap({});
+      return;
+    }
+    let active = true;
+    const loadFreeAccess = async () => {
+      const nextMap: Record<string, ProductAccess> = {};
+      await Promise.all(
+        freeProducts.map(async (prod) => {
+          try {
+            const snap = await getDoc(doc(db, 'productAccess', prod.id));
+            if (snap.exists()) {
+              nextMap[prod.id] = { id: snap.id, ...(snap.data() as Omit<ProductAccess, 'id'>) };
+            }
+          } catch {
+            // Skip if access doc missing or rule denies (never falls back to paid products)
+          }
+        })
+      );
+      if (active) setFreeProductAccessMap(nextMap);
+    };
+    void loadFreeAccess();
+    return () => {
+      active = false;
+    };
+  }, [user, canEditCms, publicProducts]);
 
   // Call Node.js server API to compute sales statistics whenever orders update
   useEffect(() => {
@@ -2051,7 +2092,12 @@ export function RadenaApp() {
     try {
       const qualifiedUids = new Set<string>();
       for (const o of orders) {
-        if ((o.status === 'paid' || o.status === 'completed') && o.buyerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(o.buyerUid)) {
+        if (
+          (o.status === 'paid' || o.status === 'completed') &&
+          o.totalAmount > 0 &&
+          o.buyerUid &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(o.buyerUid)
+        ) {
           qualifiedUids.add(o.buyerUid);
         }
       }
@@ -2123,22 +2169,24 @@ export function RadenaApp() {
       }
 
       await updateDoc(doc(db, 'orders', orderId), updatePayload);
+      const isPaidUnlock = shouldUnlock && Boolean(targetOrder && targetOrder.totalAmount > 0);
       if (targetOrder?.buyerUid) {
         const buyerStillHasPaid =
-          shouldUnlock ||
+          isPaidUnlock ||
           orders.some(
             (o) =>
               o.id !== orderId &&
               o.buyerUid === targetOrder.buyerUid &&
-              (o.status === 'paid' || o.status === 'completed')
+              (o.status === 'paid' || o.status === 'completed') &&
+              o.totalAmount > 0
           );
         await syncBuyerCourseAccess(targetOrder.buyerUid, buyerStillHasPaid);
       }
       await fetchAdminData(user, isAdmin, canEditCms);
       notify(
-        shouldUnlock && access?.accessUrl
+        isPaidUnlock && access?.accessUrl
           ? 'Status diperbarui, tautan akses & Kelas terbuka untuk pembeli.'
-          : shouldUnlock
+          : isPaidUnlock
             ? 'Status diperbarui & akses seluruh Kelas terbuka untuk pembeli.'
             : 'Status pesanan diperbarui.'
       );
@@ -2266,7 +2314,8 @@ export function RadenaApp() {
           (o) =>
             o.id !== orderId &&
             o.buyerUid === targetOrder.buyerUid &&
-            (o.status === 'paid' || o.status === 'completed')
+            (o.status === 'paid' || o.status === 'completed') &&
+            o.totalAmount > 0
         );
         await syncBuyerCourseAccess(targetOrder.buyerUid, buyerStillHasPaid);
       }
@@ -2315,7 +2364,7 @@ export function RadenaApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      if (shouldUnlock) {
+      if (shouldUnlock && payload.quantity * payload.unitPrice > 0) {
         await syncBuyerCourseAccess(user.uid, true);
       }
       await fetchAdminData(user, isAdmin, canEditCms);
@@ -2476,6 +2525,7 @@ export function RadenaApp() {
           products={adminProducts}
           catalogProducts={displayProducts}
           productAccessMap={productAccessMap}
+          freeProductAccessMap={canEditCms ? productAccessMap : freeProductAccessMap}
           courses={adminCourses}
           coursePrivateMap={coursePrivateMap}
           catalogCourses={publicCourses}
@@ -2600,6 +2650,16 @@ export function RadenaApp() {
         relatedProducts={displayProducts}
         whatsappNumber={settings.whatsappNumber}
         userId={user?.uid}
+        freeAccessUrl={
+          selectedProduct && selectedProduct.price === 0
+            ? (canEditCms ? productAccessMap : freeProductAccessMap)[selectedProduct.id]?.accessUrl
+            : undefined
+        }
+        freeAccessNote={
+          selectedProduct && selectedProduct.price === 0
+            ? (canEditCms ? productAccessMap : freeProductAccessMap)[selectedProduct.id]?.accessNote
+            : undefined
+        }
         isOwned={selectedProduct ? ownedProductIds.has(selectedProduct.id) : false}
         isPending={
           selectedProduct
@@ -2610,6 +2670,8 @@ export function RadenaApp() {
         onAddToCart={handleAddToCart}
         onSelectProduct={openProductModal}
         onOpenAccess={() => navigateToView('admin', 'access')}
+        onOpenRegister={() => navigateToView('register')}
+        onSignIn={handleSignIn}
         onViewMyOrders={() => navigateToView('admin', 'orders')}
       />
 

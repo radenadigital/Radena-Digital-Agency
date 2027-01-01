@@ -19,6 +19,7 @@ interface MemberOverviewPanelProps {
   orders: Order[];
   courses: Course[];
   bonuses: ExtraBonus[];
+  freeProductsCount?: number;
   hasCourseAccess: boolean;
   onChangeTab: (tab: AdminTab) => void;
   onOpenCatalog: () => void;
@@ -29,11 +30,14 @@ export function MemberOverviewPanel({
   orders,
   courses,
   bonuses,
+  freeProductsCount = 0,
   hasCourseAccess,
   onChangeTab,
   onOpenCatalog,
 }: MemberOverviewPanelProps) {
-  const paidOrders = orders.filter((o) => o.status === 'paid' || o.status === 'completed');
+  const paidOrders = orders.filter(
+    (o) => (o.status === 'paid' || o.status === 'completed') && o.totalAmount > 0
+  );
   const pendingOrders = orders.filter((o) => o.status === 'pending');
   const hasPaidOrder = paidOrders.length > 0;
   const hasFullAccess = hasCourseAccess || hasPaidOrder;
@@ -73,7 +77,9 @@ export function MemberOverviewPanel({
             <p className="text-sm text-[#CBD5E1] leading-relaxed">
               {hasFullAccess
                 ? 'Semua produk digital Anda, seluruh Kelas & eCourse, Aset Digital Plus, Extra Bonus, serta Pustaka Prompt Premium siap diakses langsung dari Dashboard ini.'
-                : 'Selamat datang di ruang member Anda. Anda dapat mencoba Bank Hook, Direktori AI & Tools, serta preview Materi 1 kelas. Cukup beli 1 produk untuk membuka seluruh akses penuh.'}
+                : freeProductsCount > 0
+                  ? `Selamat datang di ruang member Anda. Tersedia ${freeProductsCount} produk gratis (Rp 0) yang langsung bisa dibuka di menu Akses Produk, plus Bank Hook, Direktori AI & Tools, serta preview Materi 1 kelas. Produk & file berbayar terbuka otomatis setelah pembelian.`
+                  : 'Selamat datang di ruang member Anda. Anda dapat mencoba Bank Hook, Direktori AI & Tools, serta preview Materi 1 kelas. Cukup beli 1 produk berbayar untuk membuka seluruh akses penuh.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -130,14 +136,18 @@ export function MemberOverviewPanel({
           className="text-left bg-white border border-[#D9E1EC] hover:border-[#B91C1C] p-5 space-y-2 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#64748B]">
-            <span>Produk Dibeli</span>
+            <span>{paidOrders.length > 0 ? 'Produk Dibeli' : 'Akses Produk'}</span>
             <KeyRound className="w-4 h-4 text-[#B91C1C]" />
           </div>
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#B91C1C]">
-            {paidOrders.length}
+            {paidOrders.length + freeProductsCount}
           </p>
           <p className="text-xs text-[#64748B]">
-            {readyDownloadsCount > 0 ? `${readyDownloadsCount} tautan siap dibuka` : 'Lihat akses produk'}
+            {paidOrders.length > 0
+              ? `${readyDownloadsCount} berbayar · ${freeProductsCount} gratis`
+              : freeProductsCount > 0
+                ? `${freeProductsCount} produk Rp 0 siap dibuka`
+                : 'Lihat akses produk'}
           </p>
         </button>
 

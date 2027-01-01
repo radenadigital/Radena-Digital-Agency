@@ -101,7 +101,9 @@ export function FinancialCalculatorView({
   });
 
   const hasPremiumPromptAccess = useMemo(
-    () => isAdmin || orders.some((o) => o.status === 'paid' || o.status === 'completed'),
+    () =>
+      isAdmin ||
+      orders.some((o) => (o.status === 'paid' || o.status === 'completed') && o.totalAmount > 0),
     [isAdmin, orders]
   );
 

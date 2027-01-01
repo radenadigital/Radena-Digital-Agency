@@ -82,6 +82,7 @@ interface AdminDashboardProps {
   products: Product[];
   catalogProducts: Product[];
   productAccessMap: Record<string, ProductAccess>;
+  freeProductAccessMap?: Record<string, ProductAccess>;
   courses: Course[];
   coursePrivateMap: Record<string, CoursePrivate>;
   catalogCourses: Course[];
@@ -331,7 +332,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
     );
   }
 
-  const hasPaidOrder = props.orders.some((o) => o.status === 'paid' || o.status === 'completed');
+  const hasPaidOrder = props.orders.some(
+    (o) => (o.status === 'paid' || o.status === 'completed') && o.totalAmount > 0
+  );
+  const freeProductsCount = props.catalogProducts.filter(
+    (p) => p.status === 'published' && p.price === 0
+  ).length;
 
   const visibleSidebarSections = props.canEditCms
     ? ADMIN_SIDEBAR_SECTIONS
@@ -383,9 +389,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   : tab === 'inquiries'
                   ? props.inquiries.filter((i) => i.status === 'new').length
                   : tab === 'access' && !props.canEditCms
-                  ? props.orders.filter(
+                  ? freeProductsCount +
+                    props.orders.filter(
                       (o) =>
                         (o.status === 'paid' || o.status === 'completed') &&
+                        o.totalAmount > 0 &&
                         Boolean(o.deliveryUrl && o.deliveryUrl.startsWith('https://'))
                     ).length
                   : tab === 'course-access' && !props.canEditCms
@@ -494,6 +502,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               orders={props.orders}
               courses={props.catalogCourses}
               bonuses={props.bonuses}
+              freeProductsCount={freeProductsCount}
               hasCourseAccess={props.hasCourseAccess}
               onChangeTab={handleSelectTab}
               onOpenCatalog={props.onOpenCatalog}
@@ -618,6 +627,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               orders={props.orders}
               catalogProducts={props.catalogProducts}
               productAccessMap={props.productAccessMap}
+              freeProductAccessMap={props.freeProductAccessMap}
               users={props.users}
               settings={props.settings}
               isAdmin={props.isAdmin}
