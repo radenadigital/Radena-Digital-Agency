@@ -1,7 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Download, Eye, Inbox, MessageCircle, Search, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  Inbox,
+  Mail,
+  MessageCircle,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { Inquiry, InquiryStatus } from '../../types/cms';
 import { buildWhatsAppUrl, formatDateID, normalizeWhatsAppNumber } from '../../lib/formatters';
+import { buildGmailComposeUrl, buildMailtoUrl, isValidFollowUpEmail } from '../../lib/whatsappFollowUp';
 
 interface InquiriesPanelProps {
   inquiries: Inquiry[];
@@ -39,16 +52,85 @@ function getInquiryEmail(inquiry: Inquiry): string {
   return '';
 }
 
-function extractPhoneReplyUrl(inquiry: Inquiry): string | null {
+type InquiryReplyTemplateKey = 'free-member' | 'catalog' | 'general';
+
+const INQUIRY_REPLY_TEMPLATES: Array<{
+  key: InquiryReplyTemplateKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'free-member', label: 'Sambutan Daftar Gratis', hint: 'Panduan akses bonus & login' },
+  { key: 'catalog', label: 'Info Katalog & Produk', hint: 'Arahkan ke produk & kelas' },
+  { key: 'general', label: 'Balasan Umum', hint: 'Tindak lanjut pertanyaan' },
+];
+
+const SITE_URL = 'https://mesindigital.web.id';
+
+function getDefaultTemplateForInquiry(inquiry: Inquiry): InquiryReplyTemplateKey {
+  if (/daftar gratis/i.test(inquiry.topic) || /form daftar gratis/i.test(inquiry.message)) {
+    return 'free-member';
+  }
+  return 'general';
+}
+
+function buildInquiryReplySubject(inquiry: Inquiry, templateKey: InquiryReplyTemplateKey): string {
+  if (templateKey === 'free-member') {
+    return `Selamat Datang di Radena Digital — Info Akses Bonus Gratis untuk ${inquiry.name}`;
+  }
+  if (templateKey === 'catalog') {
+    return `Rekomendasi Produk Digital Radena Digital — ${inquiry.name}`;
+  }
+  return `Balasan dari Radena Digital: ${inquiry.topic}`;
+}
+
+function buildInquiryReplyBody(inquiry: Inquiry, templateKey: InquiryReplyTemplateKey): string {
+  const email = getInquiryEmail(inquiry);
+  const name = inquiry.name.trim() || 'Kak';
+  if (templateKey === 'free-member') {
+    return [
+      `Halo Kak ${name}, terima kasih sudah mendaftar di *Radena Digital*! 🙌`,
+      '',
+      'Data pendaftaran Kakak sudah kami terima. Berikut langkah cepat untuk membuka *Akses Bonus & Produk Gratis (Rp 0)*:',
+      `1. Buka Dashboard Member: ${SITE_URL}/dashboard`,
+      `2. Klik *Masuk dengan Google*${email ? ` menggunakan email *${email}*` : ''}.`,
+      '3. Setelah masuk, Kakak langsung bisa membuka:',
+      '   • Menu *Akses Produk* → Produk Gratis (Rp 0)',
+      '   • Menu *Extra Bonus* → Bonus & Template Gratis untuk Member',
+      '   • Menu *Pustaka Prompt AI*, *Bank Hook*, & *Direktori AI & Tools*',
+      '',
+      `Untuk produk berbayar & seluruh Kelas Video, Kakak bisa eksplor katalog kapan saja di ${SITE_URL}/produk.`,
+      '',
+      'Kalau ada kendala saat login atau butuh rekomendasi produk yang cocok, langsung balas pesan ini ya. Selamat belajar & sukses selalu! 😊',
+    ].join('\n');
+  }
+  if (templateKey === 'catalog') {
+    return [
+      `Halo Kak ${name}, terima kasih sudah menghubungi Radena Digital!`,
+      '',
+      `Menindaklanjuti minat Kakak mengenai "${inquiry.topic}", berikut katalog lengkap produk digital, tools, dan kelas kami:`,
+      `• Katalog Produk: ${SITE_URL}/produk`,
+      `• Daftar Gratis Member: ${SITE_URL}/daftar-gratis`,
+      '',
+      'Boleh ceritakan sedikit kebutuhan utama Kakak saat ini? Nanti saya bantu rekomendasikan produk yang paling pas ya! 😊',
+    ].join('\n');
+  }
+  return [
+    `Halo Kak ${name}, terima kasih telah menghubungi Radena Digital.`,
+    `Menindaklanjuti pesan Kakak tentang "${inquiry.topic}":`,
+    '',
+    'Ada hal lain yang ingin ditanyakan atau dibantu? Balas pesan ini ya, siap membantu!',
+  ].join('\n');
+}
+
+function extractPhoneReplyUrl(inquiry: Inquiry, customMessage?: string): string | null {
   const rawPhone = getInquiryWhatsapp(inquiry);
   if (!rawPhone) return null;
   const digits = normalizeWhatsAppNumber(rawPhone);
   if (digits.length < 9 || digits.length > 15) return null;
-  const replyText = [
-    `Halo ${inquiry.name}, terima kasih telah menghubungi Radena Digital.`,
-    `Menindaklanjuti pertanyaan Anda tentang "${inquiry.topic}":`,
-    '',
-  ].join('\n');
+  const replyText =
+    customMessage !== undefined
+      ? customMessage
+      : buildInquiryReplyBody(inquiry, getDefaultTemplateForInquiry(inquiry));
   return buildWhatsAppUrl(digits, replyText);
 }
 
@@ -64,6 +146,9 @@ export function InquiriesPanel({
   const [selected, setSelected] = useState<Inquiry | null>(null);
   const [draftStatus, setDraftStatus] = useState<InquiryStatus>('replied');
   const [draftNote, setDraftNote] = useState('');
+  const [replyTemplate, setReplyTemplate] = useState<InquiryReplyTemplateKey>('general');
+  const [replyMessage, setReplyMessage] = useState('');
+  const [replyCopied, setReplyCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -93,9 +178,43 @@ export function InquiriesPanel({
   }, [inquiries, search, statusFilter]);
 
   const openDetail = (inq: Inquiry) => {
+    const defaultTpl = getDefaultTemplateForInquiry(inq);
     setSelected(inq);
     setDraftStatus(inq.status);
     setDraftNote(inq.adminNote || '');
+    setReplyTemplate(defaultTpl);
+    setReplyMessage(buildInquiryReplyBody(inq, defaultTpl));
+    setReplyCopied(false);
+  };
+
+  const handleSelectReplyTemplate = (tplKey: InquiryReplyTemplateKey) => {
+    setReplyTemplate(tplKey);
+    if (selected) {
+      setReplyMessage(buildInquiryReplyBody(selected, tplKey));
+    }
+    setReplyCopied(false);
+  };
+
+  const handleCopyReply = async () => {
+    if (!replyMessage.trim()) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(replyMessage);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = replyMessage;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setReplyCopied(true);
+      window.setTimeout(() => setReplyCopied(false), 2000);
+    } catch {
+      // Clipboard optional
+    }
   };
 
   const handleSaveDetail = async (e: React.FormEvent) => {
@@ -343,7 +462,7 @@ export function InquiriesPanel({
           aria-modal="true"
           aria-label={`Detail pesan dari ${selected.name}`}
         >
-          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-lg shadow-2xl">
+          <div className="bg-[#F6F8FB] border border-[#D9E1EC] w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl">
             <div className="triad-rule w-full" aria-hidden="true" />
             <div className="px-6 py-4 bg-[#0F2242] text-white flex items-center justify-between border-b border-[#2563EB]/30">
               <div>
@@ -393,6 +512,104 @@ export function InquiriesPanel({
                 </p>
               </div>
 
+              {/* Template Balasan Siap Kirim */}
+              <div className="bg-[#EFF6FF] border border-[#BFDBFE] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#1E3A8A]">Template Balasan Cepat</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyReply()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#93C5FD] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors cursor-pointer"
+                  >
+                    {replyCopied ? <Check className="w-3 h-3 text-[#15803D]" /> : <Copy className="w-3 h-3" />}
+                    <span>{replyCopied ? 'Tersalin' : 'Salin Balasan'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {INQUIRY_REPLY_TEMPLATES.map((tpl) => {
+                    const active = replyTemplate === tpl.key;
+                    return (
+                      <button
+                        key={tpl.key}
+                        type="button"
+                        onClick={() => handleSelectReplyTemplate(tpl.key)}
+                        className={`p-2 text-left border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0F2242] text-[#FACC15] border-[#0F2242]'
+                            : 'bg-white text-[#334155] border-[#CBD5E1] hover:border-[#2563EB]'
+                        }`}
+                      >
+                        <p className="text-[11px] font-semibold leading-tight">{tpl.label}</p>
+                        <p className={`text-[10px] mt-0.5 leading-tight ${active ? 'text-[#CBD5E1]' : 'text-[#64748B]'}`}>
+                          {tpl.hint}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <textarea
+                  aria-label="Isi balasan cepat"
+                  rows={7}
+                  value={replyMessage}
+                  onChange={(e) => {
+                    setReplyMessage(e.target.value);
+                    setReplyCopied(false);
+                  }}
+                  className="w-full px-3 py-2 text-xs leading-relaxed bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {extractPhoneReplyUrl(selected, replyMessage) && (
+                    <a
+                      href={extractPhoneReplyUrl(selected, replyMessage)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setDraftStatus('replied')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Balas via WhatsApp
+                    </a>
+                  )}
+                  {isValidFollowUpEmail(getInquiryEmail(selected)) && (
+                    <>
+                      <a
+                        href={
+                          buildMailtoUrl(
+                            getInquiryEmail(selected),
+                            buildInquiryReplySubject(selected, replyTemplate),
+                            replyMessage
+                          ) || '#'
+                        }
+                        onClick={() => setDraftStatus('replied')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] transition-colors"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Kirim ke Email
+                      </a>
+                      <a
+                        href={
+                          buildGmailComposeUrl(
+                            getInquiryEmail(selected),
+                            buildInquiryReplySubject(selected, replyTemplate),
+                            replyMessage
+                          ) || '#'
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setDraftStatus('replied')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#1D4ED8] text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-white transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Buka di Gmail
+                      </a>
+                    </>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label htmlFor="inq-status" className="block text-xs font-medium text-[#334155] mb-1">
                   Status Tindak Lanjut
@@ -415,45 +632,30 @@ export function InquiriesPanel({
                 </label>
                 <textarea
                   id="inq-note"
-                  rows={3}
+                  rows={2}
                   maxLength={500}
                   value={draftNote}
                   onChange={(e) => setDraftNote(e.target.value)}
-                  placeholder="Contoh: Sudah dikirim penawaran harga & tautan demo via WA..."
+                  placeholder="Contoh: Sudah dikirim panduan akses bonus gratis via WA..."
                   className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
 
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#D9E1EC]">
-                {extractPhoneReplyUrl(selected) ? (
-                  <a
-                    href={extractPhoneReplyUrl(selected)!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#15803D] text-white hover:bg-[#166534] transition-colors"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    Balas via WhatsApp
-                  </a>
-                ) : (
-                  <span />
-                )}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelected(null)}
-                    className="px-4 py-2 text-xs border border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
-                  >
-                    Tutup
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
-                  >
-                    {saving ? 'Menyimpan...' : 'Simpan Tindak Lanjut'}
-                  </button>
-                </div>
+              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[#D9E1EC]">
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="px-4 py-2 text-xs border border-[#CBD5E1] text-[#334155] hover:bg-[#EEF2F7] cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? 'Menyimpan...' : 'Simpan Tindak Lanjut'}
+                </button>
               </div>
             </form>
           </div>
